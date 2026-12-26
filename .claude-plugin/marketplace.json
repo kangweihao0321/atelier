@@ -1,0 +1,11 @@
+{
+  "name": "skill-shelf",
+  "owner": { "name": "kangweihao0321" },
+  "plugins": [
+    {
+      "name": "skill-shelf",
+      "source": "./",
+      "description": "A curated collection of skills for design, engineering and writing."
+    }
+  ]
+}

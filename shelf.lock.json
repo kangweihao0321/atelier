@@ -1,0 +1,47 @@
+{
+  "matt/grilling": {
+    "name": "grilling",
+    "repository": "mattpocock/skills",
+    "path": "skills/productivity/grilling",
+    "revision": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+    "upstream": "e1fbc1e0f89b61257f639261b8729fa3361fbada706995e1066cfb53fd078db0",
+    "content": "e1fbc1e0f89b61257f639261b8729fa3361fbada706995e1066cfb53fd078db0",
+    "scripts": {}
+  },
+  "matt/setup-matt-pocock-skills": {
+    "name": "setup-matt-pocock-skills",
+    "repository": "mattpocock/skills",
+    "path": "skills/engineering/setup-matt-pocock-skills",
+    "revision": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+    "upstream": "ce46e46ff913a66b04c75b99feaabc97fa56aa7d4d29197b19040204dc124103",
+    "content": "ce46e46ff913a66b04c75b99feaabc97fa56aa7d4d29197b19040204dc124103",
+    "scripts": {}
+  },
+  "matt/to-spec": {
+    "name": "to-spec",
+    "repository": "mattpocock/skills",
+    "path": "skills/engineering/to-spec",
+    "revision": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+    "upstream": "6d4564d5bac806712a3a7b2c04f3f6f04194938e4ebc47a63ad62a040133182f",
+    "content": "6d4564d5bac806712a3a7b2c04f3f6f04194938e4ebc47a63ad62a040133182f",
+    "scripts": {}
+  },
+  "pstack/reframe": {
+    "name": "reframe",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/reframe",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "c3c746f5e88963345ba16ec53847040763fedbde313910e4b0a12bce602f9966",
+    "content": "c3c746f5e88963345ba16ec53847040763fedbde313910e4b0a12bce602f9966",
+    "scripts": {}
+  },
+  "pstack/sharpen": {
+    "name": "sharpen",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/sharpen",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "fcab0e2bbf11995a4a22fbe00a04b64990b72c0c438952250dcf185645b70490",
+    "content": "fcab0e2bbf11995a4a22fbe00a04b64990b72c0c438952250dcf185645b70490",
+    "scripts": {}
+  }
+}

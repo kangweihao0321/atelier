@@ -1,0 +1,14 @@
+sources:
+  pstack:
+    repository: cursor/plugins
+    path: pstack/skills
+    include:
+      - reframe
+      - sharpen
+  matt:
+    repository: mattpocock/skills
+    path: skills
+    include:
+      - grilling
+      - to-spec
+      - setup-matt-pocock-skills

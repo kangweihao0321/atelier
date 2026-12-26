@@ -1,0 +1,10 @@
+{
+  "name": "skill-shelf",
+  "version": "1.0.0",
+  "description": "A curated collection of skills for design, engineering and writing.",
+  "author": {
+    "name": "kangweihao0321"
+  },
+  "repository": "https://github.com/kangweihao0321/skill-shelf",
+  "skills": "./skills/"
+}
