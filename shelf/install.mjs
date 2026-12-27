@@ -19,8 +19,7 @@ function layout(options) {
   const state = json(stateFile, { links: [], backups: [] });
   check(state.schemaVersion === undefined || state.schemaVersion === defaultLayout.schemaVersion,
     '无法识别安装记录，请使用最新版本的启动器 ' + stateFile);
-  const agents = discoverAgents(home, !!options.home);
-  return { home, root, stateDir, stateFile, launcher, entry, state, agents };
+  return { home, root, stateDir, stateFile, launcher, entry, state, isolated: !!options.home };
 }
 
 function linkTarget(path) {
@@ -107,14 +106,19 @@ function sameFolder(existing, incoming) {
   }
 }
 
-function planInstall(layout, release) {
-  const { root, stateDir, state, agents } = layout;
-  check(!agents.plugins.length, `已启用原生插件（${agents.plugins.join('、')}），请勿重复接入共享版。`);
-  check(!exists(layout.launcher) || launcherOwned(layout), '命令入口已被占用 ' + layout.launcher);
+function installationRules(layout, release) {
   const rules = json(join(release, 'shelf/install-layout.json'), defaultLayout);
   check(rules.schemaVersion === defaultLayout.schemaVersion && rules.roles &&
     typeof rules.roles === 'object' && !Array.isArray(rules.roles),
     '无法识别安装规则，请使用最新版启动器升级');
+  const agents = discoverAgents(layout.home, layout.isolated, rules.clients ?? defaultLayout.clients);
+  return { agents, rules };
+}
+
+function planInstall(layout, release, { agents, rules }) {
+  const { root, stateDir, state } = layout;
+  check(!agents.plugins.length, `已启用原生插件（${agents.plugins.join('、')}），请勿重复接入共享版。`);
+  check(!exists(layout.launcher) || launcherOwned(layout), '命令入口已被占用 ' + layout.launcher);
   const backups = [...state.backups];
   const moves = [];
   const links = [];
@@ -166,13 +170,15 @@ function planInstall(layout, release) {
 }
 
 function status(layout) {
-  const { agents, state, root } = layout;
+  const { state, root } = layout;
+  verifyExisting(layout);
+  const target = installationRules(layout, root);
+  const { agents } = target;
   console.log(agents.detected.join('\n') || '没有检测到专用客户端，使用通用入口');
   if (agents.plugins.length) console.log('发现原生插件 ' + agents.plugins.join('、'));
   if (!state.revision) return console.log('尚未安装共享版');
   console.log(`正式版 ${state.revision}  ${root}`);
-  verifyExisting(layout);
-  const expected = planInstall(layout, root);
+  const expected = planInstall(layout, root, target);
   for (const item of state.backups) console.log('备份', item.path, '→', item.backup);
   for (const conflict of expected.conflicts) console.log('⚠', conflict);
   const recorded = new Map(state.links.map(link => [link.path, link]));
@@ -262,7 +268,7 @@ export async function install(command, options) {
   }
   const message = await withInstallation(home, options.dryRun, verifyCheckout, async (staging, transaction) => {
     const paths = layout(options);
-    const { root, state, agents } = paths;
+    const { root, state } = paths;
     const uninstall = command === 'uninstall';
     if (uninstall && !state.revision && !state.backups.length) return console.log('尚未安装共享版');
     if (command === 'update') check(state.revision, '请先安装共享版');
@@ -272,12 +278,13 @@ export async function install(command, options) {
       check(exists(join(staging, 'bin/skill-shelf.mjs')), '缺少管理命令');
       git(staging, 'remote', 'set-url', 'origin', official);
     }
-    const plan = uninstall ? { links: [], moves: [] } : planInstall(paths, staging);
+    const target = uninstall ? null : installationRules(paths, staging);
+    const plan = uninstall ? { links: [], moves: [] } : planInstall(paths, staging, target);
     if (uninstall) {
       console.log(`卸载 ${root} · ${state.links.length} 个托管入口 · 可恢复 ${state.backups.length} 个原目录`);
     } else {
       console.log(`版本 ${revision} → ${root}`);
-      console.log(agents.detected.join('\n'));
+      console.log(target.agents.detected.join('\n'));
       for (const item of plan.moves) console.log('备份迁移', item.path, '→', item.backup);
       for (const message of plan.conflicts) console.log('⚠', message);
       for (const item of plan.links) console.log(linked(item.path, item.target) ? '复用' : '创建', item.path);

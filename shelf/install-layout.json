@@ -1,5 +1,8 @@
 {
   "schemaVersion": 1,
+  "clients": [
+    { "name": "Windsurf", "binary": "windsurf", "directory": ".codeium/windsurf" }
+  ],
   "roles": {
     "poteto-agent": "poteto-mode",
     "comment-sicko": "no-comments"

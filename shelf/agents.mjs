@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { exists, read } from './common.mjs';
+import { check, exists, read, validName } from './common.mjs';
 
-export function discoverAgents(home, isolated = false) {
+export function discoverAgents(home, isolated, clients) {
   const detected = [];
   const shared = join(home, '.agents', 'skills');
   const roots = new Set([shared]);
@@ -39,7 +39,13 @@ export function discoverAgents(home, isolated = false) {
   detect('Cline', 'cline', ['.cline']);
   detect('Amp', 'amp', ['.config/amp']);
   detect('Pi', 'pi', ['.pi/agent']);
-  detect('Windsurf', 'windsurf', ['.codeium/windsurf'], join(home, '.codeium/windsurf/skills'));
+  check(Array.isArray(clients), '客户端安装规则应为列表');
+  for (const { name, binary, directory } of clients) {
+    check(typeof name === 'string' && /^[\w .-]+$/.test(name) &&
+      typeof directory === 'string' && /^\.[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/.test(directory),
+      '无效的客户端名称或目录');
+    detect(name, validName(binary), [directory], join(home, directory, 'skills'));
+  }
   const antigravity = detect('Antigravity App / CLI', 'agy', ['.gemini/antigravity-cli', '.gemini/config']);
   const modern = join(home, '.gemini/config/skills');
   const old = join(home, '.gemini/antigravity/skills');
