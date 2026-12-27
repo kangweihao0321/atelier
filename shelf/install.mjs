@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +20,7 @@ function layout(options) {
   const state = json(stateFile, { links: [], backups: [] });
   check(state.schemaVersion === undefined || state.schemaVersion === defaultLayout.schemaVersion,
     '无法识别安装记录，请使用最新版本的启动器 ' + stateFile);
-  return { home, root, stateDir, stateFile, launcher, entry, state, isolated: !!options.home };
+  return { home, root, stateDir, stateFile, launcher, entry, state, managed: state.links, isolated: !!options.home };
 }
 
 function linkTarget(path) {
@@ -179,14 +180,14 @@ function checkRecordedLinks(state, { entries }, adoptLinks = false) {
     check(!previous, '入口目标与安装记录不符，请核对 ' + link.path);
     missing.push(link);
   }
-  if (!missing.length) return;
+  if (!missing.length) return state.links;
   const paths = missing.map(link => link.path + ' → ' + link.target).join('\n');
   check(adoptLinks, '入口缺少安装记录，请核对后执行 update --adopt-links 接管\n' + paths);
   console.log('接管已有入口\n' + paths);
-  state.links.push(...missing);
+  return [...state.links, ...missing];
 }
 
-function planInstall(layout, { agents, entries, schemaVersion }) {
+function planInstall(layout, { agents, entries, schemaVersion }, revision = layout.state.revision) {
   const { stateDir, state } = layout;
   check(!agents.plugins.length, `已启用原生插件（${agents.plugins.join('、')}），请勿重复接入共享版。`);
   check(!exists(layout.launcher) || launcherOwned(layout), '命令入口已被占用 ' + layout.launcher);
@@ -195,16 +196,17 @@ function planInstall(layout, { agents, entries, schemaVersion }) {
   const links = [];
   const reuse = new Set();
   const conflicts = [];
-  const active = new Map(state.links.map(link => [link.path, link]));
+  const active = new Map(layout.managed.map(link => [link.path, link]));
   for (const { link, incoming, legacy = [], requires } of entries) {
     if (link.role && !links.some(item => item.path === requires)) continue;
     const migrate = [];
     const blocked = [];
+    let connected = false;
     for (const path of [link.path, ...legacy]) {
       if (!exists(path)) continue;
       const previous = active.get(path);
       if (previous?.target === link.target && owned(previous)) {
-        reuse.add(path);
+        if (path === link.path) connected = true;
         continue;
       }
       const digest = incoming && matchingDigest(path, incoming);
@@ -216,6 +218,7 @@ function planInstall(layout, { agents, entries, schemaVersion }) {
         `${link.path} 已跳过，存在不同内容或其他链接 ${blocked.join('、')}`);
       continue;
     }
+    if (connected && !(windows && link.role && revision !== state.revision)) reuse.add(link.path);
     moves.push(...migrate);
     links.push(link);
   }
@@ -287,18 +290,17 @@ function applyRelease(layout, plan, staging, revision, uninstall, { move, create
     const saved = path + '.shelf-old-' + randomUUID();
     move(path, saved, { discard: true });
   }
-  for (const link of state.links) {
-    const reuse = plan.links.some(item => item.path === link.path && item.target === link.target);
-    if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
+  for (const link of layout.managed) {
+    if (!plan.reuse.has(link.path) && owned(link)) retire(link.path);
   }
   for (const item of plan.moves) move(item.path, item.backup);
   if (!uninstall) {
-    if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
-    move(staging, root, { created: true, checkout: revision });
+    if (revision !== state.revision) {
+      if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
+      move(staging, root, { created: true, checkout: revision });
+    }
     for (const link of plan.links) {
-      if (!plan.reuse.has(link.path) || (windows && link.role)) {
-        create(link.path, path => connect({ ...link, path }));
-      }
+      if (!plan.reuse.has(link.path)) create(link.path, path => connect({ ...link, path }));
       check(validLink(link), '无法通过链接读取 ' + link.path);
     }
     if (!launcherOwned(layout)) {
@@ -320,10 +322,15 @@ function applyRelease(layout, plan, staging, revision, uninstall, { move, create
       if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
     }
   }
-  if (exists(stateFile)) retire(stateFile);
-  const record = uninstall ? { ...state, links: [], backups: pending, pending: true } :
-    { schemaVersion: plan.schemaVersion, revision, links: plan.links, backups: [...plan.backups, ...plan.moves], conflicts: plan.conflicts };
-  if (!uninstall || pending.length) create(stateFile, path => write(path, encode(record)));
+  const record = uninstall ? { ...state, links: [], backups: pending, pending: true } : {
+    schemaVersion: plan.schemaVersion, revision, links: plan.links,
+    backups: [...plan.backups, ...plan.moves], conflicts: plan.conflicts
+  };
+  if (uninstall && !pending.length) retire(stateFile);
+  else if (!isDeepStrictEqual(record, state)) {
+    if (exists(stateFile)) retire(stateFile);
+    create(stateFile, path => write(path, encode(record)));
+  }
   return pending;
 }
 
@@ -346,7 +353,7 @@ export async function install(command, options) {
     }
     verifyExisting(paths);
     if (state.revision && !state.pending) {
-      checkRecordedLinks(state, installationRules(paths, root), command === 'update' && options.adoptLinks);
+      paths.managed = checkRecordedLinks(state, installationRules(paths, root), command === 'update' && options.adoptLinks);
     }
     const revision = uninstall ? null : clone(options.from || official, staging);
     if (!uninstall) {
@@ -354,7 +361,7 @@ export async function install(command, options) {
       git(staging, 'remote', 'set-url', 'origin', official);
     }
     const target = uninstall ? null : installationRules(paths, staging);
-    const plan = uninstall ? { links: [], moves: [] } : planInstall(paths, target);
+    const plan = uninstall ? { reuse: new Set(), moves: [] } : planInstall(paths, target, revision);
     if (uninstall) {
       console.log(`卸载 ${root} · ${state.links.length} 个托管入口 · 可恢复 ${state.backups.length} 个原目录`);
     } else {
@@ -363,7 +370,7 @@ export async function install(command, options) {
       for (const item of plan.moves) console.log('备份迁移', item.path, '→', item.backup);
       for (const message of plan.conflicts) console.log('⚠', message);
       for (const item of plan.links) console.log(plan.reuse.has(item.path) ? '复用' : '创建', item.path);
-      for (const item of state.links) {
+      for (const item of paths.managed) {
         if (!plan.links.some(next => next.path === item.path)) console.log('移除旧入口', item.path);
       }
     }
