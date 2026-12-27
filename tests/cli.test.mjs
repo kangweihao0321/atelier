@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { directoryLink } from '../shelf/install.mjs';
 import { newCandidates } from '../shelf/automation.mjs';
-import { read, write, json, exists, remove, git, fingerprint, mkdir } from '../shelf/common.mjs';
+import { read, write, json, exists, remove, git, fingerprint, mkdir, files } from '../shelf/common.mjs';
 
 const cli = resolve('bin/skill-shelf.mjs');
 const skill = (name, body = '') => `---\nname: ${name}\ndescription: Example\n---\n${body}\n`;
@@ -16,6 +16,12 @@ function commit(path) {
   git(path, 'add', '-A');
   git(path, '-c', 'user.email=fixture@example.com', '-c', 'user.name=fixture',
     '-c', 'commit.gpgSign=false', 'commit', '-q', '-m', 'fixture');
+}
+
+function copyFixture(source, destination) {
+  for (const relative of files(source)) {
+    write(join(destination, relative), fs.readFileSync(join(source, relative)));
+  }
 }
 
 function fixture(t) {
@@ -29,7 +35,7 @@ function fixture(t) {
   const file = name => join(dev, name);
   const source = (repo, name) => join(mirrors, repo, 'skills', name);
   for (const dir of ['bin', 'shelf', '.agents', '.codex-plugin', '.claude-plugin']) {
-    fs.cpSync(dir, file(dir), { recursive: true });
+    copyFixture(dir, file(dir));
   }
   git(dev, 'init', '-b', 'main');
   const sources = {};
@@ -140,7 +146,7 @@ test('independent installation, shared Codex, Claude and Antigravity entries, up
   const { prepare, home, ok, root, release, dev, source, mirrors, file } = fixture(t);
   prepare();
   const legacy = join(home, '.codex/skills/tdd');
-  fs.cpSync(file('skills/tdd'), legacy, { recursive: true });
+  copyFixture(file('skills/tdd'), legacy);
   mkdir(join(home, '.claude'));
   mkdir(join(home, '.gemini/config'));
   ok('install', '--dry-run');
@@ -190,7 +196,7 @@ test('a late failure while connecting another tool rolls back the release and th
   const { prepare, home, ok, fail, file, release, root } = fixture(t);
   prepare();
   const old = join(home, '.codex/skills/tdd');
-  fs.cpSync(file('skills/tdd'), old, { recursive: true });
+  copyFixture(file('skills/tdd'), old);
   write(join(home, '.claude/skills'), 'occupied');
   fail(/ENOTDIR|EEXIST|ENOENT/, 'install', '-y');
   assert.ok(exists(old) && !exists(release) && !exists(join(root, 'tdd')));
