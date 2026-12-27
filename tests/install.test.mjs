@@ -197,3 +197,39 @@ test('an interruption after replacing the ledger restores it together with the r
   assert.ok(!exists(join(root, 'skills/extra')));
   ok('status');
 });
+
+test('recovery keeps edits made to a promoted checkout before rollback', t => {
+  const { home, repo, state, root, ok, run } = fixture(t);
+  ok('install');
+  const before = read(state);
+  const crash = `
+    const fs = require('node:fs');
+    const original = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      original(from, to);
+      if (to === ${JSON.stringify(root)}) process.exit(64);
+    };
+  `;
+  assert.equal(run('update', { crash }).status, 64);
+  write(join(root, 'note.log'), 'mine');
+  fs.renameSync(repo, repo + '.offline');
+  const recovery = run('update');
+  assert.notEqual(recovery.status, 0);
+  const preserved = fs.readdirSync(home).find(name => name.startsWith('.shelf-download-'));
+  assert.ok(preserved, recovery.output);
+  assert.ok(recovery.output.includes(preserved));
+  assert.equal(read(join(home, preserved, 'note.log')), 'mine');
+  assert.equal(read(state), before);
+  ok('status');
+});
+
+test('a client with an older protocol cannot overwrite a newer installation record', t => {
+  const { state, ok, run } = fixture(t);
+  ok('install');
+  const newer = encode({ ...json(state), schemaVersion: 9 });
+  write(state, newer);
+  for (const command of ['status', 'update', 'uninstall']) {
+    assert.notEqual(run(command).status, 0);
+    assert.equal(read(state), newer);
+  }
+});
