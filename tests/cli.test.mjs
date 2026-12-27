@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
+import { manage } from '../shelf/sync.mjs';
 import { config } from '../shelf/catalog.mjs';
 import { directoryLink } from '../shelf/install.mjs';
 import { newCandidates } from '../shelf/automation.mjs';
@@ -71,11 +72,17 @@ function fixture(t) {
     assert.equal(result.status, 1, result.output);
     assert.match(result.output, pattern);
   }
+  function approval(...args) {
+    const preview = ok(...args, '--dry-run');
+    const tokens = [...preview.matchAll(/--approve-scripts ([a-f0-9]{64})/g)];
+    assert.ok(tokens.length, 'Expected a snapshot-bound approval in the preview');
+    return tokens.flatMap(match => ['--approve-scripts', match[1]]);
+  }
   function prepare() {
     ok('add', 'matt/tdd');
     commit(dev);
   }
-  return { dev, mirrors, file, source, home, release, root, ok, fail, prepare };
+  return { dev, mirrors, file, source, home, release, root, ok, fail, prepare, approval };
 }
 
 test('spec and inventory agree with the two plugin manifests', () => {
@@ -122,10 +129,10 @@ test('search, info, add, edit YAML, sync, list, remove and rename references', t
 });
 
 test('scripts require separate approval on import and on change', t => {
-  const { fail, file, ok, source, mirrors } = fixture(t);
+  const { fail, file, ok, source, mirrors, approval } = fixture(t);
   fail(/明确确认/, 'add', 'matt/script', '-y');
   assert.ok(!exists(file('skills/script')));
-  ok('add', 'matt/script', '--approve-scripts');
+  ok('add', 'matt/script', ...approval('add', 'matt/script'));
   write(join(source('matt', 'script'), 'test.sh'), 'touch SHOULD_NEVER_RUN\n# changed\n');
   commit(join(mirrors, 'matt'));
   fail(/明确确认/, 'sync', '-y');
@@ -134,10 +141,10 @@ test('scripts require separate approval on import and on change', t => {
 });
 
 test('unrelated upstream commits, local changes, private name collisions and invalid selections', t => {
-  const { fail, ok, file, mirrors } = fixture(t);
+  const { fail, ok, file, mirrors, approval } = fixture(t);
   write(file('skills/tdd/SKILL.md'), skill('tdd', 'personal'));
   fail(/个人技能/, 'add', 'matt/tdd', '-y');
-  ok('add', 'matt/script', '--approve-scripts');
+  ok('add', 'matt/script', ...approval('add', 'matt/script'));
   write(join(mirrors, 'matt', 'other'), 'unrelated');
   commit(join(mirrors, 'matt'));
   assert.match(ok('sync'), /没有内容变化/);
@@ -253,7 +260,7 @@ test('all uses reviewed inventory, permits explicit additions and tracks exclusi
 });
 
 test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
-  const { file, home, mirrors, dev, ok, fail, release } = fixture(t);
+  const { file, home, mirrors, dev, ok, fail, release, approval } = fixture(t);
   const settings = parse(read(file('shelf.yaml')));
   settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] };
   write(file('shelf.yaml'), JSON.stringify(settings));
@@ -284,7 +291,7 @@ test('bundle gates companion changes, verifies releases and manages only its own
   commit(repo);
   fail(/明确确认/, 'sync', '-y');
   assert.ok(!exists(file('upstream/pstack/docs/helper.sh')));
-  ok('sync', '--approve-scripts');
+  ok('sync', ...approval('sync'));
   commit(dev);
   ok('update');
   ok('update');
@@ -297,4 +304,107 @@ test('bundle gates companion changes, verifies releases and manages only its own
   ok('uninstall');
   assert.equal(read(personal), 'mine');
   for (const path of paths) assert.ok(!exists(path));
+});
+
+test('files added during confirmation survive and a second writer cannot interfere', async t => {
+  const { prepare, dev, mirrors, file } = fixture(t);
+  prepare();
+  const target = file('skills/tdd/my-notes.txt');
+  const original = read(file('shelf.yaml'));
+  let rejected = false;
+  const confirm = async () => {
+    const other = spawnSync(process.execPath, [cli, 'remove', 'matt/tdd', '--mirrors', mirrors, '--yes'],
+      { cwd: dev, encoding: 'utf8', timeout: 10000 });
+    rejected = other.status === 1 && other.stderr.includes('正在同步');
+    write(target, 'keep me');
+    return true;
+  };
+  await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors }, confirm), /预览后/);
+  assert.ok(rejected);
+  assert.equal(read(target), 'keep me');
+  assert.equal(read(file('shelf.yaml')), original);
+});
+
+test('a changed manifest or staged file invalidates the preview', async t => {
+  const { prepare, dev, mirrors, file, ok } = fixture(t);
+  prepare();
+  const original = read(file('shelf.yaml'));
+  await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors }, async () => {
+    write(file('shelf.yaml'), original + '\n');
+    return true;
+  }), /预览后/);
+  assert.equal(read(file('shelf.yaml')), original + '\n');
+  await assert.rejects(manage(dev, 'add', ['matt/reader'], { mirrors }, async () => {
+    const stage = fs.readdirSync(dev).find(path => path.startsWith('.shelf-stage-'));
+    write(file(stage + '/skills/reader/late.txt'), 'modified');
+    return true;
+  }), /预览后/);
+  assert.ok(!exists(file('skills/reader')));
+  ok('add', 'matt/reader');
+});
+
+test('adding, renaming and removing do not pull unrelated updates, even if upstream no longer exists', t => {
+  const { ok, dev, file, mirrors, source } = fixture(t);
+  ok('add', 'matt/tdd', 'matt/reader');
+  const initial = json(file('shelf.lock.json'));
+  write(join(source('matt', 'reader'), 'new.txt'), 'unreviewed');
+  write(join(source('matt', 'tdd'), 'new.txt'), 'unreviewed');
+  commit(join(mirrors, 'matt'));
+  ok('add', 'pstack/tdd');
+  assert.equal(json(file('shelf.lock.json'))['matt/tdd'].revision, initial['matt/tdd'].revision);
+  assert.ok(!exists(file('skills/matt-tdd/new.txt')));
+  assert.ok(!exists(file('skills/reader/new.txt')));
+  assert.match(read(file('skills/reader/SKILL.md')), /\/matt-tdd/);
+  fs.renameSync(mirrors, join(dev, 'offline'));
+  ok('remove', 'pstack/tdd');
+  assert.deepEqual(json(file('shelf.lock.json')), initial);
+  fs.renameSync(join(dev, 'offline'), mirrors);
+  ok('sync');
+  assert.equal(read(file('skills/reader/new.txt')), 'unreviewed');
+});
+
+test('script approval covers a specific commit and payload, not a boolean or unrelated approval', t => {
+  const { ok, fail, file, source, mirrors, approval } = fixture(t);
+  const add = ['add', 'matt/script'];
+  const first = approval(...add);
+  fail(/approve-scripts/, ...add, '--approve-scripts', '--yes');
+  write(join(mirrors, 'matt', 'new-note'), 'same payload, new revision');
+  commit(join(mirrors, 'matt'));
+  fail(/授权/, ...add, ...first, '--yes');
+  const second = approval(...add);
+  write(join(source('matt', 'script'), 'test.sh'), '# revised fixture');
+  commit(join(mirrors, 'matt'));
+  fail(/授权/, ...add, ...second, '--yes');
+  assert.ok(!exists(file('skills/script')));
+  ok(...add, ...approval(...add));
+  assert.equal(read(file('skills/script/test.sh')), '# revised fixture');
+  assert.ok(!exists(file('SHOULD_NEVER_RUN')));
+});
+
+test('a failed sync restores already replaced entries and keeps rollback material if a path was reclaimed', async t => {
+  const { prepare, dev, mirrors, file } = fixture(t);
+  prepare();
+  const skill = file('skills/tdd');
+  const original = fingerprint(skill);
+  const rename = fs.renameSync;
+  let occupied = false;
+  fs.renameSync = (from, to) => {
+    if (from === file('shelf.lock.json')) {
+      if (occupied) write(join(skill, 'user.txt'), 'keep');
+      throw new Error('simulated write failure');
+    }
+    return rename(from, to);
+  };
+  try {
+    await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /simulated write failure/);
+    assert.equal(fingerprint(skill), original);
+    occupied = true;
+    await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /保留恢复材料/);
+    const backup = fs.readdirSync(dev).find(name => name.startsWith('.shelf-rollback-'));
+    assert.equal(fingerprint(join(dev, backup, 'skills/tdd')), original);
+    assert.equal(read(join(skill, 'user.txt')), 'keep');
+    await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /上次同步尚未恢复/);
+  } finally {
+    fs.renameSync = rename;
+  }
 });

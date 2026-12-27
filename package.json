@@ -1,12 +1,12 @@
 {
   "name": "skill-shelf",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "description": "Curate skills once and share a reviewed installation across local agents.",
   "type": "module",
   "bin": { "skill-shelf": "bin/skill-shelf.mjs" },
   "scripts": {
-    "test": "node --test tests/cli.test.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
     "shelf": "node bin/skill-shelf.mjs"
   },
   "engines": { "node": ">=20.12" },

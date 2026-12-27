@@ -1,11 +1,12 @@
+import fs from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { exists, read } from './common.mjs';
+import { check, exists, read, validName } from './common.mjs';
 
-export function discoverAgents(home, isolated = false) {
+export function discoverAgents(home, isolated, clients) {
   const detected = [];
   const shared = join(home, '.agents', 'skills');
   const roots = new Set([shared]);
-  const legacy = new Set();
+  const legacy = new Map();
   const roles = [];
   const env = isolated ? {} : process.env;
   const codex = env.CODEX_HOME || join(home, '.codex');
@@ -24,11 +25,11 @@ export function discoverAgents(home, isolated = false) {
     return true;
   }
   if (detect('Codex', 'codex', [codex])) {
-    roles.push({ directory: join(codex, 'agents'), format: 'toml' });
+    roles.push({ directory: join(codex, 'agents'), format: 'toml', skills: shared });
   }
-  legacy.add(join(codex, 'skills'));
+  legacy.set(join(codex, 'skills'), shared);
   if (detect('Claude Code 兼容入口', 'claude', [claude, ...app('Claude')], join(claude, 'skills'))) {
-    roles.push({ directory: join(claude, 'agents'), format: 'md' });
+    roles.push({ directory: join(claude, 'agents'), format: 'md', skills: join(claude, 'skills') });
   }
   detect('Cursor', 'cursor-agent', ['.cursor', ...app('Cursor')]);
   detect('Gemini CLI', 'gemini', ['.gemini/settings.json']);
@@ -38,19 +39,28 @@ export function discoverAgents(home, isolated = false) {
   detect('Cline', 'cline', ['.cline']);
   detect('Amp', 'amp', ['.config/amp']);
   detect('Pi', 'pi', ['.pi/agent']);
-  detect('Windsurf', 'windsurf', ['.codeium/windsurf'], join(home, '.codeium/windsurf/skills'));
-  if (detect('Antigravity App / CLI', 'agy', ['.gemini/antigravity-cli', '.gemini/config'])) {
-    roles.push({ directory: join(home, '.gemini/config/agents'), format: 'md' });
+  check(Array.isArray(clients), '客户端安装规则应为列表');
+  for (const { name, binary, directory } of clients) {
+    check(typeof name === 'string' && /^[\w .-]+$/.test(name) &&
+      typeof directory === 'string' && /^\.[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/.test(directory),
+      '无效的客户端名称或目录');
+    detect(name, validName(binary), [directory], join(home, directory, 'skills'));
   }
+  const antigravity = detect('Antigravity App / CLI', 'agy', ['.gemini/antigravity-cli', '.gemini/config']);
   const modern = join(home, '.gemini/config/skills');
   const old = join(home, '.gemini/antigravity/skills');
   const preferred = exists(join(home, '.gemini/config/.migrated')) || !exists(dirname(old)) ? modern : old;
   detect('Antigravity IDE 兼容入口', 'antigravity',
     ['.gemini/config', '.gemini/antigravity', '.gemini/antigravity-cli', ...app('Antigravity')], preferred);
+  if (antigravity) {
+    roles.push({ directory: join(home, '.gemini/config/agents'), format: 'md', skills: preferred });
+  }
   for (const path of [old, modern, join(home, '.gemini/antigravity-cli/skills'),
     join(home, '.gemini/skills'), join(home, '.cursor/skills'), join(home, '.copilot/skills'),
     join(home, '.config/opencode/skills')]) {
-    if (exists(path) && !roots.has(path)) legacy.add(path);
+    if (exists(path) && !roots.has(path)) {
+      legacy.set(path, [old, modern, join(home, '.gemini/antigravity-cli/skills')].includes(path) ? preferred : shared);
+    }
   }
   // Inspect only our plugin identifier. Never print the contents of client settings.
   const plugins = [];
@@ -58,5 +68,16 @@ export function discoverAgents(home, isolated = false) {
   if (exists(toml) && /\[plugins\.["']skill-shelf@skill-shelf["']\][^\[]*enabled\s*=\s*true/.test(read(toml))) plugins.push('Codex');
   const preferences = join(claude, 'settings.json');
   if (exists(preferences) && /"skill-shelf@skill-shelf"\s*:\s*true/.test(read(preferences))) plugins.push('Claude Code');
-  return { roots: [...roots], legacy: [...legacy], detected, plugins, roles };
+  // An existing alias of a skill root must not create competing install plans.
+  const physical = path => exists(path) ? fs.realpathSync(path) : path;
+  const locations = new Map();
+  for (const path of roots) {
+    const key = physical(path);
+    if (!locations.has(key)) locations.set(key, { directory: path, legacy: [] });
+  }
+  for (const [path, owner] of legacy) {
+    if (!locations.has(physical(path))) locations.get(physical(owner))?.legacy.push(path);
+  }
+  for (const role of roles) role.skills = locations.get(physical(role.skills))?.directory;
+  return { groups: [...locations.values()], detected, plugins, roles };
 }

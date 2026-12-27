@@ -1,0 +1,111 @@
+import fs from 'node:fs';
+import { join, dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { check, digest, encode, exists, mkdir, remove } from './common.mjs';
+
+export const manifests = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json'];
+export const lockFile = 'shelf.lock.json';
+
+// Claim a non-empty directory atomically. A stale owner's unique file can
+// never be the ownership token of a writer that won a concurrent retry.
+export async function withWriter(root, action) {
+  const lock = join(root, '.shelf-sync-lock');
+  const claim = fs.mkdtempSync(join(root, '.shelf-claim-'));
+  const token = process.pid + '-' + randomUUID();
+  try {
+    fs.writeFileSync(join(claim, token), '');
+    if (exists(lock)) {
+      check(fs.lstatSync(lock).isDirectory(), '无法识别同步锁 ' + lock);
+      const owners = fs.readdirSync(lock);
+      const pid = Number(owners[0]?.split('-')[0]);
+      check(owners.length === 1 && /^\d+-[a-f0-9-]+$/.test(owners[0]) &&
+        Number.isSafeInteger(pid) && pid > 0, '无法识别同步锁 ' + lock);
+      try {
+        process.kill(pid, 0);
+        throw new Error('其他进程正在同步，请稍后重试');
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+      }
+      fs.unlinkSync(join(lock, owners[0]));
+      fs.rmdirSync(lock);
+    }
+    fs.renameSync(claim, lock);
+  } finally {
+    if (exists(claim)) remove(claim);
+  }
+  try {
+    const pending = fs.readdirSync(root).find(name => name.startsWith('.shelf-rollback-'));
+    check(!pending, '上次同步尚未恢复，请核对备份 ' + pending);
+    return await action();
+  } finally {
+    fs.unlinkSync(join(lock, token));
+    fs.rmdirSync(lock);
+  }
+}
+
+// Include empty directories and permission changes in the preview boundary.
+function stamp(path) {
+  const stat = fs.lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (stat.isFile()) return stat.mode + ':' + digest(fs.readFileSync(path));
+  check(stat.isDirectory(), '无法核对链接或特殊文件 ' + path);
+  const children = fs.readdirSync(path).sort().map(name => [name, stamp(join(path, name))]);
+  return digest(encode(children));
+}
+
+export function snapshot(root) {
+  const paths = ['shelf.yaml', 'catalog.json', lockFile, ...manifests, 'upstream/pstack', 'upstream/pstack.lock.json'];
+  for (const dir of ['skills', 'licenses']) {
+    const folder = join(root, dir);
+    if (!exists(folder)) continue;
+    check(fs.lstatSync(folder).isDirectory(), '需要真实目录 ' + dir);
+    for (const name of fs.readdirSync(folder).sort()) paths.push(dir + '/' + name);
+  }
+  return new Map(paths.map(path => [path, stamp(join(root, path))]));
+}
+
+function verify(path, expected) {
+  check(stamp(path) === (expected ?? null), '预览后内容变化，已停止同步 ' + path);
+}
+
+export function applyPreview(root, staging, paths, before, prepared) {
+  check(encode([...snapshot(root)]) === encode([...before]), '预览后本地内容变化，请重新检查');
+  check(encode([...snapshot(staging)]) === encode([...prepared]), '预览后待写入内容变化，请重新检查');
+  const backup = fs.mkdtempSync(join(root, '.shelf-rollback-'));
+  const undo = [];
+  function move(from, to) {
+    check(!exists(to), '目标已被占用 ' + to);
+    mkdir(dirname(to));
+    fs.renameSync(from, to);
+    undo.push(() => {
+      check(!exists(from), '恢复位置已被占用 ' + from);
+      fs.renameSync(to, from);
+    });
+  }
+  try {
+    for (const path of paths) {
+      const dest = join(root, path);
+      const saved = join(backup, path);
+      const next = join(staging, path);
+      if (exists(dest)) move(dest, saved);
+      verify(saved, before.get(path));
+      if (exists(next)) move(next, dest);
+      verify(dest, prepared.get(path));
+    }
+    for (const path of paths) {
+      verify(join(backup, path), before.get(path));
+      verify(join(root, path), prepared.get(path));
+    }
+  } catch (error) {
+    const failures = [];
+    for (const restore of undo.reverse()) {
+      try { restore(); } catch (failure) { failures.push(failure.message); }
+    }
+    if (failures.length) {
+      throw new Error([error.message, '保留恢复材料 ' + backup, ...failures].join('\n'));
+    }
+    remove(backup);
+    throw error;
+  }
+  remove(backup);
+}

@@ -1,8 +1,10 @@
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ask, check, clone, encode, exists, fingerprint, git, json, mkdir, official, read, remove, validName, write } from './common.mjs';
+import { ask, check, clone, encode, exists, fingerprint, git, json, mkdir, official, read, validName, write } from './common.mjs';
+import { withInstallation } from './install-transaction.mjs';
 import { discoverAgents } from './agents.mjs';
 
 const windows = process.platform === 'win32';
@@ -15,8 +17,9 @@ function layout(options) {
   const launcher = join(home, '.local/bin', windows ? 'skill-shelf.cmd' : 'skill-shelf');
   const entry = join(root, 'bin/skill-shelf.mjs');
   const state = json(stateFile, { links: [], backups: [] });
-  const agents = discoverAgents(home, !!options.home);
-  return { home, root, stateDir, stateFile, launcher, entry, state, agents };
+  check(state.schemaVersion === undefined || state.schemaVersion === defaultLayout.schemaVersion,
+    '无法识别安装记录，请使用最新版本的启动器 ' + stateFile);
+  return { home, root, stateDir, stateFile, launcher, entry, state, isolated: !!options.home };
 }
 
 function linkTarget(path) {
@@ -58,9 +61,14 @@ export function directoryLink(target, path, platform = process.platform, symlink
   }
 }
 
-function skillNames(root) {
+const defaultLayout = json(fileURLToPath(new URL('./install-layout.json', import.meta.url)));
+const metadata = name => ['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(basename(name));
+const managedFile = name => !metadata(name);
+
+function skillNames(root, installed) {
+  const include = installed ? managedFile : undefined;
   const skills = join(root, 'skills');
-  const names = exists(skills) ? fs.readdirSync(skills).filter(name => !name.startsWith('.')) : [];
+  const names = exists(skills) ? fs.readdirSync(skills).filter(name => !name.startsWith('.') && !metadata(name)) : [];
   for (const name of names) {
     validName(name);
     const folder = join(skills, name);
@@ -70,12 +78,12 @@ function skillNames(root) {
     check(name === declared, `技能名称与目录不一致 ${name}`);
   }
   for (const item of Object.values(json(join(root, 'shelf.lock.json'), {}))) {
-    check(names.includes(item.name) && fingerprint(join(skills, item.name)) === item.content,
+    check(names.includes(item.name) && fingerprint(join(skills, item.name), include) === item.content,
       '技能内容与记录不一致 ' + item.name);
   }
   const bundle = json(join(root, 'upstream/pstack.lock.json'));
   if (bundle) {
-    check(fingerprint(join(root, 'upstream/pstack')) === bundle.content, 'pstack 配套文件校验失败');
+    check(fingerprint(join(root, 'upstream/pstack'), include) === bundle.content, 'pstack 配套文件校验失败');
     check(exists(join(root, 'adapters/pstack.md')), '缺少客户端适配说明');
   }
   return names;
@@ -98,8 +106,17 @@ function sameFolder(existing, incoming) {
   }
 }
 
-function planInstall(layout, release) {
-  const { root, stateDir, state, agents } = layout;
+function installationRules(layout, release) {
+  const rules = json(join(release, 'shelf/install-layout.json'), defaultLayout);
+  check(rules.schemaVersion === defaultLayout.schemaVersion && rules.roles &&
+    typeof rules.roles === 'object' && !Array.isArray(rules.roles),
+    '无法识别安装规则，请使用最新版启动器升级');
+  const agents = discoverAgents(layout.home, layout.isolated, rules.clients ?? defaultLayout.clients);
+  return { agents, rules };
+}
+
+function planInstall(layout, release, { agents, rules }) {
+  const { root, stateDir, state } = layout;
   check(!agents.plugins.length, `已启用原生插件（${agents.plugins.join('、')}），请勿重复接入共享版。`);
   check(!exists(layout.launcher) || launcherOwned(layout), '命令入口已被占用 ' + layout.launcher);
   const backups = [...state.backups];
@@ -107,31 +124,34 @@ function planInstall(layout, release) {
   const links = [];
   const conflicts = [];
   const active = new Map(state.links.map(link => [link.path, link]));
-  for (const name of skillNames(release)) {
+  for (const name of skillNames(release, release === root)) {
     const incoming = join(release, 'skills', name);
     const target = join(root, 'skills', name);
-    const migrate = [];
-    const blocked = [];
-    for (const directory of new Set([...agents.roots, ...agents.legacy])) {
-      const path = join(directory, name);
-      if (!exists(path) || (active.get(path)?.target === target && linked(path, target))) continue;
-      if (sameFolder(path, incoming)) migrate.push({ path, backup: join(stateDir, 'backups', randomUUID(), name) });
-      else blocked.push(path);
+    for (const group of agents.groups) {
+      const migrate = [];
+      const blocked = [];
+      for (const directory of [group.directory, ...group.legacy]) {
+        const path = join(directory, name);
+        if (!exists(path) || (active.get(path)?.target === target && linked(path, target))) continue;
+        if (sameFolder(path, incoming)) migrate.push({ path, backup: join(stateDir, 'backups', randomUUID(), name) });
+        else blocked.push(path);
+      }
+      if (blocked.length) {
+        conflicts.push(`${group.directory} · ${name} 已跳过，存在不同内容或其他链接 ${blocked.join('、')}`);
+        continue;
+      }
+      moves.push(...migrate);
+      links.push({ path: join(group.directory, name), target });
     }
-    if (blocked.length) {
-      conflicts.push(`${name} 已跳过，存在不同内容或其他链接 ${blocked.join('、')}`);
-      continue;
-    }
-    moves.push(...migrate);
-    for (const directory of agents.roots) links.push({ path: join(directory, name), target });
   }
   if (exists(join(release, 'upstream/pstack.lock.json'))) {
     const records = json(join(release, 'shelf.lock.json'));
-    const roles = { 'poteto-agent': 'poteto-mode', 'comment-sicko': 'no-comments' };
-    for (const [name, skill] of Object.entries(roles)) {
-      const item = records['pstack/' + skill];
-      if (!item || !links.some(link => link.target === join(root, 'skills', item.name))) continue;
-      for (const { directory, format } of agents.roles) {
+    for (const [name, skill] of Object.entries(rules.roles)) {
+      validName(name);
+      const item = records['pstack/' + validName(skill)];
+      if (!item) continue;
+      for (const { directory, format, skills } of agents.roles) {
+        if (!skills || !links.some(link => link.path === join(skills, item.name))) continue;
         const file = name + '.' + format;
         const source = join(format === 'toml' ? 'adapters/codex' : 'agents', file);
         const target = join(root, source);
@@ -146,50 +166,38 @@ function planInstall(layout, release) {
       }
     }
   }
-  return { moves, links, conflicts, backups: [...backups, ...moves] };
+  return { schemaVersion: rules.schemaVersion, moves, links, conflicts, backups: [...backups, ...moves] };
 }
 
 function status(layout) {
-  const { agents, state, root } = layout;
+  const { state, root } = layout;
+  verifyExisting(layout);
+  const target = installationRules(layout, root);
+  const { agents } = target;
   console.log(agents.detected.join('\n') || '没有检测到专用客户端，使用通用入口');
   if (agents.plugins.length) console.log('发现原生插件 ' + agents.plugins.join('、'));
   if (!state.revision) return console.log('尚未安装共享版');
   console.log(`正式版 ${state.revision}  ${root}`);
-  const broken = state.links.filter(link => {
-    const ok = validLink(link);
-    console.log(ok ? '正常' : '异常', link.path, '→', link.target);
-    return !ok;
-  });
+  const expected = planInstall(layout, root, target);
   for (const item of state.backups) console.log('备份', item.path, '→', item.backup);
-  for (const conflict of state.conflicts ?? []) console.log('⚠', conflict);
-  check(!broken.length && launcherOwned(layout), '部分入口已失效，请执行 update 修复。');
-  check(!git(root, 'status', '--porcelain'), '正式版存在本地改动');
-  return skillNames(root);
-}
-
-function transaction(work) {
-  const undo = [];
-  function move(from, to) {
-    check(!exists(to), '目标已存在 ' + to);
-    mkdir(dirname(to));
-    fs.renameSync(from, to);
-    undo.push(() => fs.renameSync(to, from));
+  for (const conflict of expected.conflicts) console.log('⚠', conflict);
+  const recorded = new Map(state.links.map(link => [link.path, link]));
+  let valid = expected.conflicts.every(message => state.conflicts?.includes(message));
+  for (const link of expected.links) {
+    const actual = recorded.get(link.path);
+    const ok = actual?.target === link.target && validLink(link);
+    console.log(ok ? '正常' : '缺失', link.path, '→', link.target);
+    if (!ok) valid = false;
+    recorded.delete(link.path);
   }
-  function create(path, action) {
-    mkdir(dirname(path));
-    action();
-    undo.push(() => fs.unlinkSync(path));
+  for (const obsolete of recorded.keys()) {
+    valid = false;
+    console.log('异常入口', obsolete);
   }
-  try {
-    work({ move, create });
-  } catch (error) {
-    const failures = [];
-    for (const step of undo.reverse()) {
-      try { step(); } catch (problem) { failures.push(problem.message); }
-    }
-    if (failures.length) throw new Error(error.message + '\n回退时遇到问题 ' + failures.join('\n'));
-    throw error;
-  }
+  // Older ledgers have no schema number. Account for every expected entry
+  // above, and write the current schema only on a successful update.
+  check(valid && launcherOwned(layout),
+    '安装记录或入口不完整，请使用最新版本执行 update 修复。');
 }
 
 function verifyExisting(layout) {
@@ -200,82 +208,85 @@ function verifyExisting(layout) {
     return;
   }
   check(state.revision && exists(join(root, '.git')), '保留未受管理的目录 ' + root);
-  check(git(root, 'rev-parse', 'HEAD') === state.revision &&
-    !git(root, 'status', '--porcelain', '--ignored', '--untracked-files=all'),
-    '正式版有本地改动，已停止，原内容保留。');
+  verifyCheckout(root, state.revision);
 }
 
-function applyRelease(layout, plan, staging, revision, uninstall) {
+function verifyCheckout(root, revision) {
+  check(git(root, 'rev-parse', 'HEAD') === revision, '正式版有本地改动，版本与记录不符');
+  const changes = git(root, 'status', '--porcelain', '-z', '--ignored', '--untracked-files=all');
+  for (const row of changes.split('\0').filter(Boolean)) {
+    const path = row.slice(3);
+    if (/^(\?\?|!!) /.test(row) && metadata(path) && fs.lstatSync(join(root, path)).isFile()) continue;
+    throw new Error('正式版有本地改动，原内容保留。请核对 ' + row);
+  }
+}
+
+function applyRelease(layout, plan, staging, revision, uninstall, { move, create }) {
   const { root, state, stateFile, entry, launcher } = layout;
   const retired = root + '.previous-' + randomUUID();
-  const discarded = [];
   const pending = [];
-  transaction(({ move, create }) => {
-    function retire(path) {
-      const saved = path + '.shelf-old-' + randomUUID();
-      move(path, saved);
-      discarded.push(saved);
+  function retire(path) {
+    const saved = path + '.shelf-old-' + randomUUID();
+    move(path, saved, { discard: true });
+  }
+  for (const link of state.links) {
+    const reuse = plan.links.some(item => item.path === link.path && item.target === link.target);
+    if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
+  }
+  for (const item of plan.moves) move(item.path, item.backup);
+  if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
+  if (!uninstall) {
+    move(staging, root, { created: true, checkout: revision });
+    for (const link of plan.links) {
+      if (!linked(link.path, link.target)) create(link.path, path => connect({ ...link, path }));
+      check(validLink(link), '无法通过链接读取 ' + link.path);
     }
-    for (const link of state.links) {
-      const reuse = plan.links.some(item => item.path === link.path && item.target === link.target);
-      if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
+    if (!launcherOwned(layout)) {
+      create(launcher, path => {
+        if (windows) fs.writeFileSync(path, shellLauncher(entry), { flag: 'wx' });
+        else fs.symlinkSync(entry, path);
+      });
     }
-    for (const item of plan.moves) move(item.path, item.backup);
-    if (exists(root)) move(root, retired);
-    if (!uninstall) {
-      move(staging, root);
-      for (const link of plan.links) {
-        if (!linked(link.path, link.target)) create(link.path, () => connect(link));
-        check(validLink(link), '无法通过链接读取 ' + link.path);
-      }
-      if (!launcherOwned(layout)) {
-        create(launcher, () => {
-          if (windows) fs.writeFileSync(launcher, shellLauncher(entry), { flag: 'wx' });
-          else fs.symlinkSync(entry, launcher);
-        });
-      }
-    } else {
-      if (launcherOwned(layout)) retire(launcher);
-      for (const item of state.backups) {
-        if (exists(item.path) || !exists(item.backup)) {
-          console.log('未恢复，请核对原位置和备份', item.path, item.backup);
-          pending.push(item);
-        } else move(item.backup, item.path);
-      }
+  } else {
+    if (launcherOwned(layout)) retire(launcher);
+    for (const item of state.backups) {
+      if (exists(item.path) || !exists(item.backup)) {
+        console.log('未恢复，请核对原位置和备份', item.path, item.backup);
+        pending.push(item);
+      } else move(item.backup, item.path);
     }
-    if (exists(stateFile)) retire(stateFile);
-    const record = uninstall ? { links: [], backups: pending } :
-      { revision, links: plan.links, backups: plan.backups, conflicts: plan.conflicts };
-    if (!uninstall || pending.length) create(stateFile, () => write(stateFile, encode(record)));
-  });
-  for (const path of discarded) fs.unlinkSync(path);
-  if (exists(retired)) remove(retired);
+  }
+  if (exists(stateFile)) retire(stateFile);
+  const record = uninstall ? { links: [], backups: pending } :
+    { schemaVersion: plan.schemaVersion, revision, links: plan.links, backups: plan.backups, conflicts: plan.conflicts };
+  if (!uninstall || pending.length) create(stateFile, path => write(path, encode(record)));
 }
 
 export async function install(command, options) {
-  const paths = layout(options);
-  if (command === 'status') return status(paths);
-  const { root, home, state, agents } = paths;
-  const uninstall = command === 'uninstall';
-  if (uninstall && !state.revision && !state.backups.length) return console.log('尚未安装共享版');
-  if (command === 'update') check(state.revision, '请先安装共享版');
-  mkdir(home);
-  const staging = join(home, '.shelf-download-' + randomUUID());
-  const guard = join(home, '.skill-shelf.installing');
-  fs.mkdirSync(guard);
-  try {
+  const home = options.home ? resolve(options.home) : homedir();
+  if (command === 'status') {
+    check(!exists(join(home, '.skill-shelf.installing')), '安装正在进行或未完成，请在任务结束后运行 update');
+    return status(layout(options));
+  }
+  const message = await withInstallation(home, options.dryRun, verifyCheckout, async (staging, transaction) => {
+    const paths = layout(options);
+    const { root, state } = paths;
+    const uninstall = command === 'uninstall';
+    if (uninstall && !state.revision && !state.backups.length) return console.log('尚未安装共享版');
+    if (command === 'update') check(state.revision, '请先安装共享版');
     verifyExisting(paths);
     const revision = uninstall ? null : clone(options.from || official, staging);
     if (!uninstall) {
       check(exists(join(staging, 'bin/skill-shelf.mjs')), '缺少管理命令');
       git(staging, 'remote', 'set-url', 'origin', official);
     }
-    const plan = uninstall ? { links: [], moves: [] } : planInstall(paths, staging);
+    const target = uninstall ? null : installationRules(paths, staging);
+    const plan = uninstall ? { links: [], moves: [] } : planInstall(paths, staging, target);
     if (uninstall) {
       console.log(`卸载 ${root} · ${state.links.length} 个托管入口 · 可恢复 ${state.backups.length} 个原目录`);
     } else {
       console.log(`版本 ${revision} → ${root}`);
-      console.log(agents.detected.join('\n'));
+      console.log(target.agents.detected.join('\n'));
       for (const item of plan.moves) console.log('备份迁移', item.path, '→', item.backup);
       for (const message of plan.conflicts) console.log('⚠', message);
       for (const item of plan.links) console.log(linked(item.path, item.target) ? '复用' : '创建', item.path);
@@ -291,10 +302,12 @@ export async function install(command, options) {
     for (const item of plan.moves) {
       check(sameFolder(item.path, join(staging, 'skills', basename(item.path))), '预览后原文件发生变化，已停止');
     }
-    applyRelease(paths, plan, staging, revision, uninstall);
-    console.log(uninstall ? '卸载完成' : `共享版已就绪 ${paths.launcher}\n请刷新客户端或打开新会话。`);
-  } finally {
-    if (exists(staging)) remove(staging);
-    fs.rmdirSync(guard);
-  }
+    if (!uninstall) {
+      verifyCheckout(staging, revision);
+      mkdir(join(paths.stateDir, 'runtime'));
+    }
+    applyRelease(paths, plan, staging, revision, uninstall, transaction);
+    return uninstall ? '卸载完成' : `共享版已就绪 ${paths.launcher}\n请刷新客户端或打开新会话。`;
+  });
+  if (message) console.log(message);
 }
