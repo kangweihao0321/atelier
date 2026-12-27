@@ -282,6 +282,19 @@ function verifyCheckout(root, revision) {
   }
 }
 
+function prepareRelease(source, staging, { root, state }) {
+  if (state.revision) {
+    const head = git(root, 'ls-remote', '--exit-code', '--heads', '--', source, 'refs/heads/main');
+    if (head === state.revision + '\trefs/heads/main') {
+      return { directory: root, revision: state.revision };
+    }
+  }
+  const revision = clone(source, staging);
+  check(exists(join(staging, 'bin/skill-shelf.mjs')), '缺少管理命令');
+  git(staging, 'remote', 'set-url', 'origin', official);
+  return { directory: staging, revision };
+}
+
 function applyRelease(layout, plan, staging, revision, uninstall, { move, create }) {
   const { root, state, stateFile, entry, launcher } = layout;
   const retired = root + '.previous-' + randomUUID();
@@ -355,12 +368,9 @@ export async function install(command, options) {
     if (state.revision && !state.pending) {
       paths.managed = checkRecordedLinks(state, installationRules(paths, root), command === 'update' && options.adoptLinks);
     }
-    const revision = uninstall ? null : clone(options.from || official, staging);
-    if (!uninstall) {
-      check(exists(join(staging, 'bin/skill-shelf.mjs')), '缺少管理命令');
-      git(staging, 'remote', 'set-url', 'origin', official);
-    }
-    const target = uninstall ? null : installationRules(paths, staging);
+    const release = uninstall ? null : prepareRelease(options.from || official, staging, paths);
+    const revision = release?.revision;
+    const target = uninstall ? null : installationRules(paths, release.directory);
     const plan = uninstall ? { reuse: new Set(), moves: [] } : planInstall(paths, target, revision);
     if (uninstall) {
       console.log(`卸载 ${root} · ${state.links.length} 个托管入口 · 可恢复 ${state.backups.length} 个原目录`);
@@ -380,11 +390,11 @@ export async function install(command, options) {
     }
     verifyExisting(paths);
     for (const item of plan.moves) {
-      check(matchingDigest(item.path, join(staging, 'skills', basename(item.path))) === item.digest,
+      check(matchingDigest(item.path, join(release.directory, 'skills', basename(item.path))) === item.digest,
         '预览后原文件发生变化，已停止 ' + item.path);
     }
     if (!uninstall) {
-      verifyCheckout(staging, revision);
+      if (release.directory === staging) verifyCheckout(staging, revision);
       verifiedBackups(plan.backups);
       mkdir(join(paths.stateDir, 'runtime'));
     }
