@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ask, check, clone, encode, exists, fingerprint, git, json, mkdir, official, read, remove, validName, write } from './common.mjs';
+import { ask, check, clone, encode, exists, fingerprint, git, json, mkdir, official, read, validName, write } from './common.mjs';
+import { withInstallation } from './install-transaction.mjs';
 import { discoverAgents } from './agents.mjs';
 
 const windows = process.platform === 'win32';
@@ -172,7 +173,7 @@ function status(layout) {
   for (const item of state.backups) console.log('备份', item.path, '→', item.backup);
   for (const conflict of expected.conflicts) console.log('⚠', conflict);
   const recorded = new Map(state.links.map(link => [link.path, link]));
-  let valid = true;
+  let valid = expected.conflicts.every(message => state.conflicts?.includes(message));
   for (const link of expected.links) {
     const actual = recorded.get(link.path);
     const ok = actual?.target === link.target && validLink(link);
@@ -188,31 +189,6 @@ function status(layout) {
     '安装记录或入口不完整，请使用最新版本执行 update 修复。');
 }
 
-function transaction(work) {
-  const undo = [];
-  function move(from, to) {
-    check(!exists(to), '目标已存在 ' + to);
-    mkdir(dirname(to));
-    fs.renameSync(from, to);
-    undo.push(() => fs.renameSync(to, from));
-  }
-  function create(path, action) {
-    mkdir(dirname(path));
-    action();
-    undo.push(() => fs.unlinkSync(path));
-  }
-  try {
-    work({ move, create });
-  } catch (error) {
-    const failures = [];
-    for (const step of undo.reverse()) {
-      try { step(); } catch (problem) { failures.push(problem.message); }
-    }
-    if (failures.length) throw new Error(error.message + '\n回退时遇到问题 ' + failures.join('\n'));
-    throw error;
-  }
-}
-
 function verifyExisting(layout) {
   const { root, state } = layout;
   check(!linkTarget(root), '安装根目录已被其他链接占用 ' + root);
@@ -221,7 +197,11 @@ function verifyExisting(layout) {
     return;
   }
   check(state.revision && exists(join(root, '.git')), '保留未受管理的目录 ' + root);
-  check(git(root, 'rev-parse', 'HEAD') === state.revision, '正式版有本地改动，版本与记录不符');
+  verifyCheckout(root, state.revision);
+}
+
+function verifyCheckout(root, revision) {
+  check(git(root, 'rev-parse', 'HEAD') === revision, '正式版有本地改动，版本与记录不符');
   const changes = git(root, 'status', '--porcelain', '-z', '--ignored', '--untracked-files=all');
   for (const row of changes.split('\0').filter(Boolean)) {
     const path = row.slice(3);
@@ -230,65 +210,59 @@ function verifyExisting(layout) {
   }
 }
 
-function applyRelease(layout, plan, staging, revision, uninstall) {
+function applyRelease(layout, plan, staging, revision, uninstall, { move, create }) {
   const { root, state, stateFile, entry, launcher } = layout;
   const retired = root + '.previous-' + randomUUID();
-  const discarded = [];
   const pending = [];
-  transaction(({ move, create }) => {
-    function retire(path) {
-      const saved = path + '.shelf-old-' + randomUUID();
-      move(path, saved);
-      discarded.push(saved);
+  function retire(path) {
+    const saved = path + '.shelf-old-' + randomUUID();
+    move(path, saved, { discard: true });
+  }
+  for (const link of state.links) {
+    const reuse = plan.links.some(item => item.path === link.path && item.target === link.target);
+    if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
+  }
+  for (const item of plan.moves) move(item.path, item.backup);
+  if (exists(root)) move(root, retired, { discard: true });
+  if (!uninstall) {
+    move(staging, root);
+    for (const link of plan.links) {
+      if (!linked(link.path, link.target)) create(link.path, path => connect({ ...link, path }));
+      check(validLink(link), '无法通过链接读取 ' + link.path);
     }
-    for (const link of state.links) {
-      const reuse = plan.links.some(item => item.path === link.path && item.target === link.target);
-      if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
+    if (!launcherOwned(layout)) {
+      create(launcher, path => {
+        if (windows) fs.writeFileSync(path, shellLauncher(entry), { flag: 'wx' });
+        else fs.symlinkSync(entry, path);
+      });
     }
-    for (const item of plan.moves) move(item.path, item.backup);
-    if (exists(root)) move(root, retired);
-    if (!uninstall) {
-      move(staging, root);
-      for (const link of plan.links) {
-        if (!linked(link.path, link.target)) create(link.path, () => connect(link));
-        check(validLink(link), '无法通过链接读取 ' + link.path);
-      }
-      if (!launcherOwned(layout)) {
-        create(launcher, () => {
-          if (windows) fs.writeFileSync(launcher, shellLauncher(entry), { flag: 'wx' });
-          else fs.symlinkSync(entry, launcher);
-        });
-      }
-    } else {
-      if (launcherOwned(layout)) retire(launcher);
-      for (const item of state.backups) {
-        if (exists(item.path) || !exists(item.backup)) {
-          console.log('未恢复，请核对原位置和备份', item.path, item.backup);
-          pending.push(item);
-        } else move(item.backup, item.path);
-      }
+  } else {
+    if (launcherOwned(layout)) retire(launcher);
+    for (const item of state.backups) {
+      if (exists(item.path) || !exists(item.backup)) {
+        console.log('未恢复，请核对原位置和备份', item.path, item.backup);
+        pending.push(item);
+      } else move(item.backup, item.path);
     }
-    if (exists(stateFile)) retire(stateFile);
-    const record = uninstall ? { links: [], backups: pending } :
-      { schemaVersion: plan.schemaVersion, revision, links: plan.links, backups: plan.backups, conflicts: plan.conflicts };
-    if (!uninstall || pending.length) create(stateFile, () => write(stateFile, encode(record)));
-  });
-  for (const path of discarded) fs.unlinkSync(path);
-  if (exists(retired)) remove(retired);
+  }
+  if (exists(stateFile)) retire(stateFile);
+  const record = uninstall ? { links: [], backups: pending } :
+    { schemaVersion: plan.schemaVersion, revision, links: plan.links, backups: plan.backups, conflicts: plan.conflicts };
+  if (!uninstall || pending.length) create(stateFile, path => write(path, encode(record)));
 }
 
 export async function install(command, options) {
-  const paths = layout(options);
-  if (command === 'status') return status(paths);
-  const { root, home, state, agents } = paths;
-  const uninstall = command === 'uninstall';
-  if (uninstall && !state.revision && !state.backups.length) return console.log('尚未安装共享版');
-  if (command === 'update') check(state.revision, '请先安装共享版');
-  mkdir(home);
-  const staging = join(home, '.shelf-download-' + randomUUID());
-  const guard = join(home, '.skill-shelf.installing');
-  fs.mkdirSync(guard);
-  try {
+  const home = options.home ? resolve(options.home) : homedir();
+  if (command === 'status') {
+    check(!exists(join(home, '.skill-shelf.installing')), '安装正在进行或未完成，请在任务结束后运行 update');
+    return status(layout(options));
+  }
+  const message = await withInstallation(home, options.dryRun, async (staging, transaction) => {
+    const paths = layout(options);
+    const { root, state, agents } = paths;
+    const uninstall = command === 'uninstall';
+    if (uninstall && !state.revision && !state.backups.length) return console.log('尚未安装共享版');
+    if (command === 'update') check(state.revision, '请先安装共享版');
     verifyExisting(paths);
     const revision = uninstall ? null : clone(options.from || official, staging);
     if (!uninstall) {
@@ -316,10 +290,12 @@ export async function install(command, options) {
     for (const item of plan.moves) {
       check(sameFolder(item.path, join(staging, 'skills', basename(item.path))), '预览后原文件发生变化，已停止');
     }
-    applyRelease(paths, plan, staging, revision, uninstall);
-    console.log(uninstall ? '卸载完成' : `共享版已就绪 ${paths.launcher}\n请刷新客户端或打开新会话。`);
-  } finally {
-    if (exists(staging)) remove(staging);
-    fs.rmdirSync(guard);
-  }
+    if (!uninstall) {
+      verifyCheckout(staging, revision);
+      mkdir(join(paths.stateDir, 'runtime'));
+    }
+    applyRelease(paths, plan, staging, revision, uninstall, transaction);
+    return uninstall ? '卸载完成' : `共享版已就绪 ${paths.launcher}\n请刷新客户端或打开新会话。`;
+  });
+  if (message) console.log(message);
 }

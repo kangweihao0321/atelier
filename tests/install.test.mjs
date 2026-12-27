@@ -130,6 +130,7 @@ test('interruption while preparing an install leaves a recoverable lock', t => {
   `;
   assert.equal(run('install', { crash }).status, 61);
   assert.ok(exists(join(home, '.skill-shelf.installing')));
+  ok('install', { flags: ['--dry-run'] });
   ok('install');
   ok('status');
   assert.ok(!fs.readdirSync(home).some(name => name.startsWith('.shelf-download-')));
@@ -159,5 +160,40 @@ test('a killed cutover rolls back the old installation before the next update at
   fs.renameSync(suspended, repo);
   ok('update');
   assert.equal(read(join(root, 'next.txt')), 'new');
+  ok('status');
+});
+
+test('a second installer cannot take the running owner’s lock', t => {
+  const { home, run } = fixture(t);
+  const lock = join(home, '.skill-shelf.installing', process.pid + '.aaa.lock');
+  write(lock, '');
+  const attempt = run('install');
+  assert.notEqual(attempt.status, 0);
+  assert.match(attempt.output, /正在运行/);
+  assert.ok(exists(lock));
+});
+
+test('an interruption after replacing the ledger restores it together with the release', t => {
+  const { home, repo, root, state, publish, ok, run } = fixture(t);
+  ok('install');
+  const before = read(state);
+  write(join(repo, 'skills/extra/SKILL.md'), '---\nname: extra\ndescription: New\n---\n');
+  publish();
+  const crash = `
+    const fs = require('node:fs');
+    const original = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      original(from, to);
+      if (to === ${JSON.stringify(state)}) process.exit(63);
+    };
+  `;
+  assert.equal(run('update', { crash }).status, 63);
+  assert.notEqual(read(state), before);
+  assert.ok(exists(join(home, '.agents/skills/extra')));
+  fs.renameSync(repo, repo + '.offline');
+  assert.notEqual(run('update').status, 0);
+  assert.equal(read(state), before);
+  assert.ok(!exists(join(home, '.agents/skills/extra')));
+  assert.ok(!exists(join(root, 'skills/extra')));
   ok('status');
 });
