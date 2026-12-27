@@ -81,6 +81,18 @@ function inspectBranch(cwd, remote, reviews, proposed) {
   return key;
 }
 
+function markedBody(text) {
+  return text + '\n<!-- shelf-body ' + digest(text) + ' -->';
+}
+
+function managedText(pr) {
+  const body = pr.body.replaceAll('\r\n', '\n').trimEnd();
+  const text = body.slice(0, body.lastIndexOf('\n'));
+  if (markedBody(text) === body) return text;
+  if (body.startsWith('请核对 Files changed，') && /<!-- shelf-tree [a-f0-9]{40} -->$/.test(body)) return body;
+  throw new Error('PR 描述有人工修改或缺少自动标记，请先审核。');
+}
+
 function review(cwd, summary) {
   git(cwd, 'add', '-A', '--', 'skills', 'licenses', ':(glob)upstream/**', 'shelf.lock.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json');
   const tree = git(cwd, 'write-tree');
@@ -98,18 +110,22 @@ function review(cwd, summary) {
   const remote = git(cwd, 'ls-remote', '--heads', 'origin', ref).split(/\s/)[0];
   if (current && (!remote || current.headRefOid !== remote)) throw new Error('PR 与远端分支不一致，请稍后重试。');
   const published = remote && inspectBranch(cwd, remote, reviews, key);
+  const marker = `<!-- shelf-change ${key} -->`;
+  const matches = pr => pr.body.includes(marker) || pr.body.includes(`<!-- shelf-tree ${tree} -->`);
+  if (key && (current ? published === key && matches(current) : reviews.some(matches))) return;
+  const previous = current && managedText(current);
   if (!key) {
+    // A withdrawal should not count as a maintainer declining this change.
+    const withdrawn = previous.replace(/<!-- shelf-(tree|change) [a-f0-9]+ -->$/, '<!-- shelf-withdrawn -->');
+    if (withdrawn !== previous) gh('pr', 'edit', String(current.number), '--body', markedBody(withdrawn));
     gh('pr', 'close', String(current.number), '--comment', '上游与主分支已无差异，关闭本次自动审核。');
     return;
   }
-  const marker = `<!-- shelf-change ${key} -->`;
-  const matches = pr => pr.body.includes(marker) || pr.body.includes(`<!-- shelf-tree ${tree} -->`);
-  if (current ? published === key && matches(current) : reviews.some(matches)) return;
   if (published !== key) {
     git(cwd, '-c', 'user.name=' + bot, '-c', 'user.email=' + email, 'commit', '-m', message(key));
     git(cwd, 'push', `--force-with-lease=${ref}:${remote}`, 'origin', 'HEAD:' + ref);
   }
-  const body = `请核对 Files changed，合并后可在本机运行 \`skill-shelf update\`。\n\n${summary}\n\n${marker}`;
+  const body = markedBody(`请核对 Files changed，合并后可在本机运行 \`skill-shelf update\`。\n\n${summary}\n\n${marker}`);
   if (current) gh('pr', 'edit', String(current.number), '--body', body);
   else gh('pr', 'create', '--head', branch, '--base', 'main', '--title', '更新已收录的上游技能', '--body', body);
 }
