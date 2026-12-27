@@ -71,7 +71,7 @@ export function recordSelection(settings, selected) {
   const { sources, baseline } = settings;
   const document = settings.document.clone();
   const updated = new Set(baseline);
-  let changed = false;
+  const changes = [];
   for (const [source, entry] of Object.entries(sources)) {
     const belongs = id => id.startsWith(source + '/');
     const all = entry.mode === 'all';
@@ -82,13 +82,16 @@ export function recordSelection(settings, selected) {
     }
     const ids = all ? [...updated].filter(id => belongs(id) && !selected.has(id)) : chosen;
     const names = ids.map(id => id.split('/')[1]);
-    if (names.length !== entry[field].length || names.some(name => !entry[field].includes(name))) {
-      document.setIn(['sources', source, field], names);
-      changed = true;
-    }
+    const added = names.filter(name => !entry[field].includes(name));
+    const removed = entry[field].filter(name => !names.includes(name));
+    if (!added.length && !removed.length) continue;
+    document.setIn(['sources', source, field], names);
+    if (added.length) changes.push(`shelf.yaml · ${source}.${field} 增加 ${added.join('、')}`);
+    if (removed.length) changes.push(`shelf.yaml · ${source}.${field} 移除 ${removed.join('、')}`);
   }
   return {
-    yaml: changed ? String(document) : null,
+    changes,
+    yaml: changes.length ? String(document) : null,
     catalog: updated.size === baseline.length ? null : [...updated].sort()
   };
 }
@@ -138,7 +141,7 @@ export function inspect(origin, folder, originalName) {
   const rules = source === 'pstack' ? pstackRules(name, bundled) : { required: required[id] };
   const { capabilities = [], unsupported, risk = riskNotes[id] } = rules;
   return {
-    ...item, ...dependencies(item, rules),
+    ...item, ...dependencies(item, rules), directory: rules.directory, titlePrefix: rules.titlePrefix,
     capabilities, unsupported, support: capabilities.join('、'),
     risk: risk ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
   };
@@ -177,6 +180,11 @@ export function withCatalog(settings, mirrors, action) {
       origins.push(origin);
       const folders = discover(origin.skillRoot);
       origin.knownNames = new Set(folders.map(folder => basename(folder)));
+      for (const [id, record] of Object.entries(settings.previous ?? {})) {
+        if (!id.startsWith(source + '/')) continue;
+        origin.knownNames.add(id.split('/')[1]);
+        for (const dep of record.omitted ?? []) origin.knownNames.add(dep.split('/')[1]);
+      }
       origin.bundled = settings.bundled && source === 'pstack';
       for (const folder of folders) {
         const item = inspect(origin, folder);
@@ -196,7 +204,7 @@ export function details(item) {
     item.id + '  ' + item.description,
     `https://github.com/${item.repository}/tree/${item.revision}/${item.path}`,
     '必需技能 ' + (item.dependencies.join('、') || '未发现'),
-    '条件依赖 ' + (item.optional.join('、') || '未发现'),
+    (item.directory ? '帮助目录 ' : '条件依赖 ') + (item.optional.join('、') || '未发现'),
     '专用能力 ' + (item.unsupported || item.support || '未发现'),
     '目录内容 ' + item.paths.join('、'),
     item.scripts.length ? `⚠ ${item.risk}\n${item.scripts.join('、')}` : '未发现附带脚本'

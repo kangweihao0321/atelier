@@ -64,7 +64,7 @@ function withSelection(root, command, args, options, prepare) {
   const sources = selecting && command !== 'select'
     ? Object.fromEntries(Object.entries(settings.sources).filter(([key]) => requested.has(key)))
     : settings.sources;
-  return withCatalog({ ...settings, sources }, options.mirrors, async (upstream, origins) => {
+  return withCatalog({ ...settings, sources, previous }, options.mirrors, async (upstream, origins) => {
     const catalog = selecting
       ? selectionCatalog(upstream, reviewedSkills(root, settings, previous), origins)
       : upstream;

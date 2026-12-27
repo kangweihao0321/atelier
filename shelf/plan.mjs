@@ -69,16 +69,20 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
     copyFiles(item.folder, target, item.paths);
     const scripts = item.record?.scripts ?? scriptHashes(target, item.scripts);
     adaptEntry(item, target);
-    rewriteReferences(item, target, names, notes, item.record ? previousNames : undefined);
+    const omitted = item.optional.filter(dep => !selected.has(dep) &&
+      (item.bundled || previous[dep] || old?.omitted?.includes(dep))).sort();
+    rewriteReferences(item, target, names, notes, item.record ? previousNames : undefined, omitted);
     const content = fingerprint(target);
     const upstream = item.record?.upstream ?? fingerprint(item.folder);
     const changed = !old || old.content !== content || old.upstream !== upstream ||
-      old.path !== path || old.repository !== repository || old.name !== name || encode(scripts) !== encode(old.scripts);
+      old.path !== path || old.repository !== repository || old.name !== name ||
+      encode(omitted) !== encode(old.omitted ?? []) || encode(scripts) !== encode(old.scripts);
     if (!changed) {
       next[id] = old;
       continue;
     }
     next[id] = { name, repository, path, revision, upstream, content, scripts };
+    if (omitted.length) next[id].omitted = omitted;
     if (old) paths.add('skills/' + old.name);
     paths.add('skills/' + name);
     const change = !old ? '+ 新增' : old.name === name ? '↑ 更新' : '↔ 改名 ' + old.name + ' →';
@@ -112,12 +116,14 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
       }
     }
   }
-  const { yaml, catalog: baseline } = recordSelection(settings, selected);
+  const { yaml, catalog: baseline, changes } = recordSelection(settings, selected);
   if (yaml) {
+    actions.unshift(...changes);
     paths.add('shelf.yaml');
     write(join(staging, 'shelf.yaml'), yaml);
   }
   if (baseline) {
+    actions.unshift('catalog.json · 登记 ' + baseline.filter(id => !settings.baseline.includes(id)).join('、'));
     paths.add('catalog.json');
     write(join(staging, 'catalog.json'), encode(baseline));
   }

@@ -297,8 +297,8 @@ test('removed optional skills stay unavailable in help and playbooks until expli
   assert.deepEqual([read(guide), read(work)], before);
   ok('remove', 'pstack/tdd');
   const removed = [read(guide), read(work)];
-  assert.match(removed[0], /未收录 pstack\/tdd/);
-  assert.doesNotMatch(removed[0], /\]\(|`\/tdd`/);
+  assert.ok(removed[0].endsWith('⟦目录未收录 pstack/tdd⟧\n'));
+  assert.doesNotMatch(removed[0], /\]\(\.\.\/tdd\/|`\/tdd`/);
   assert.match(removed[1], /未收录 pstack\/tdd.*跳过/);
   assert.doesNotMatch(removed[1], /Run \/tdd|\*\*tdd\*\*/);
   write(file('skills/tdd/SKILL.md'), skill('tdd', 'personal'));
