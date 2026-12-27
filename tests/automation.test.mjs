@@ -147,3 +147,21 @@ test('a manually edited review body is protected before an update can replace th
   assert.deepEqual(result.calls, []);
   assert.equal(head(), pr.headRefOid);
 });
+
+for (const [action, next] of [['update', 'new release'], ['withdrawal', 'base']]) {
+  test('a legacy PR with a note in the middle is protected on ' + action, t => {
+    const { open, head, run, main } = fixture(t);
+    const pr = open();
+    const tree = git(join(main, '..', 'origin.git'), 'rev-parse', pr.headRefOid + '^{tree}');
+    pr.body = [
+      '请核对 Files changed，合并后可在本机运行 `skill-shelf update`。',
+      'upstream updated\n维护者补充说明，保留这段文字。',
+      '<!-- shelf-tree ' + tree + ' -->'
+    ].join('\n\n');
+    const result = run(next, [pr]);
+    assert.equal(head(), pr.headRefOid);
+    assert.deepEqual(result.calls, []);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /PR 描述/);
+  });
+}

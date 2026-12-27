@@ -24,6 +24,7 @@ const help = `Skill Shelf · 精选技能管理
   uninstall                移除共享版并恢复备份
 
   --dry-run                只预览
+  --adopt-links            仅 update 可用，接管已指向正式版但记录缺失的链接
   --yes, -y                接受常规变更，不含脚本授权
   --approve-scripts 摘要    逐项提供本次预览生成的授权摘要，可重复
   --help, -h               查看帮助`;
@@ -35,6 +36,7 @@ async function main() {
       help: { type: 'boolean', short: 'h' },
       yes: { type: 'boolean', short: 'y' },
       'dry-run': { type: 'boolean' },
+      'adopt-links': { type: 'boolean' },
       'approve-scripts': { type: 'string', multiple: true },
       inventory: { type: 'string' },
       mirrors: { type: 'string' },
@@ -43,8 +45,10 @@ async function main() {
     }
   });
   if (values.help || !command) return console.log(help);
+  check(!values['adopt-links'] || command === 'update', '--adopt-links 仅适用于 update');
   const options = {
     ...values, dryRun: values['dry-run'], approveScripts: values['approve-scripts'],
+    adoptLinks: values['adopt-links'],
     mirrors: values.mirrors && resolve(values.mirrors),
     from: values.from && resolve(values.from)
   };

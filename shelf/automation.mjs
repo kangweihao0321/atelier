@@ -89,8 +89,7 @@ function managedText(pr) {
   const body = pr.body.replaceAll('\r\n', '\n').trimEnd();
   const text = body.slice(0, body.lastIndexOf('\n'));
   if (markedBody(text) === body) return text;
-  if (body.startsWith('请核对 Files changed，') && /<!-- shelf-tree [a-f0-9]{40} -->$/.test(body)) return body;
-  throw new Error('PR 描述有人工修改或缺少自动标记，请先审核。');
+  throw new Error('PR 描述有人工修改或缺少可核实的正文摘要。请先人工审核，已保留分支和说明。');
 }
 
 function review(cwd, summary) {

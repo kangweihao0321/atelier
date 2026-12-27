@@ -215,7 +215,7 @@ test('a late failure while connecting another tool rolls back the release and th
   remove(join(home, '.claude/skills'));
   ok('install');
   write(join(old, 'mine'), 'keep');
-  assert.match(ok('uninstall'), /未恢复/);
+  fail(/未恢复/, 'uninstall', '--yes');
   assert.equal(read(join(old, 'mine')), 'keep');
 });
 

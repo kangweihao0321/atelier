@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { directoryLink } from '../shelf/install.mjs';
 import { encode, exists, files, fingerprint, git, json, mkdir, read, remove, write } from '../shelf/common.mjs';
 
 function fixture(t) {
@@ -28,14 +29,14 @@ function fixture(t) {
       '-c', 'commit.gpgSign=false', 'commit', '-qm', 'fixture');
   }
   publish();
-  function run(command, { flags = [], crash, entry = resolve('bin/skill-shelf.mjs') } = {}) {
+  function run(command, { flags = [], crash, entry = resolve('bin/skill-shelf.mjs'), env = process.env } = {}) {
     const args = [entry, command, '--from', repo, '--home', home, '--yes', ...flags];
     if (crash) {
       const preload = join(temp, 'interrupt.cjs');
       write(preload, crash);
       args.unshift('--require', preload);
     }
-    const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000, cwd: temp });
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000, cwd: temp, env });
     assert.ifError(result.error);
     return { status: result.status, output: result.stdout + result.stderr };
   }
@@ -115,6 +116,24 @@ test('the installed CLI uses target role declarations in one update and diagnose
   ok('update');
   ok('status');
   assert.equal(read(roles[0].path), 'review');
+  const restored = json(state);
+  const lastRole = restored.links.pop();
+  assert.ok(lastRole.role);
+  write(state, encode(restored));
+  const missing = run('update');
+  assert.equal(missing.status, 1, missing.output);
+  assert.match(missing.output, /--adopt-links/);
+  ok('update', { flags: ['--adopt-links', '--dry-run'] });
+  assert.deepEqual(json(state), restored);
+  ok('update', { flags: ['--adopt-links'] });
+  assert.deepEqual(json(state).links.at(-1), lastRole);
+  const identity = fileIdentity(lastRole.path);
+  ok('update');
+  assert.deepEqual(fileIdentity(lastRole.path), identity);
+  ok('status');
+  assert.equal(read(lastRole.path), 'review');
+  ok('uninstall');
+  assert.equal(exists(lastRole.path), false);
 });
 
 test('interruption while preparing an install leaves a recoverable lock', t => {
@@ -199,9 +218,11 @@ test('an interruption after replacing the ledger restores it together with the r
 });
 
 test('recovery keeps edits made to a promoted checkout before rollback', t => {
-  const { home, repo, state, root, ok, run } = fixture(t);
+  const { home, repo, state, root, publish, ok, run } = fixture(t);
   ok('install');
   const before = read(state);
+  write(join(repo, 'next.txt'), 'new');
+  publish();
   const crash = `
     const fs = require('node:fs');
     const original = fs.renameSync;
@@ -280,4 +301,256 @@ test('a complete pre-schema installation remains usable and migrates in the next
   write(state, encode(original));
   ok('update');
   assert.equal(json(state).schemaVersion, 1);
+});
+
+test('migration ignores system metadata but preserves it and rejects extra user files', t => {
+  const { repo, home, state, ok } = fixture(t);
+  const original = join(home, '.codex/skills/demo');
+  const skill = join(repo, 'skills/demo');
+  fs.cpSync(skill, original, { recursive: true });
+  write(join(original, '.DS_Store'), 'finder');
+  write(join(original, 'nested/desktop.ini'), 'windows');
+  const personal = join(home, '.claude/skills/demo');
+  fs.cpSync(skill, personal, { recursive: true });
+  write(join(personal, 'notes.log'), 'mine');
+  ok('install');
+  assert.equal(exists(original), false);
+  assert.equal(read(join(personal, 'notes.log')), 'mine');
+  const [record] = json(state).backups;
+  assert.equal(record.digest, fingerprint(skill));
+  write(join(record.backup, 'Thumbs.db'), 'updated');
+  ok('status');
+  ok('uninstall');
+  assert.equal(read(join(original, '.DS_Store')), 'finder');
+  assert.equal(read(join(original, 'Thumbs.db')), 'updated');
+});
+
+test('changed, missing and occupied backups stay pending until a safe uninstall retry', t => {
+  const { repo, home, root, state, run, ok } = fixture(t);
+  for (const dir of ['.codex', '.claude', '.gemini/config', '.cursor']) {
+    fs.cpSync(join(repo, 'skills/demo'), join(home, dir, 'skills/demo'), { recursive: true });
+  }
+  ok('install');
+  const before = read(state);
+  const [changed, missing, occupied, safe] = json(state).backups;
+  write(join(changed.backup, 'notes.txt'), 'mine');
+  fs.renameSync(missing.backup, missing.backup + '.moved');
+  if (exists(occupied.path)) fs.unlinkSync(occupied.path);
+  write(join(occupied.path, 'local.txt'), 'keep');
+  for (const command of ['status', 'update']) {
+    const result = run(command);
+    assert.equal(result.status, 1, result.output);
+    assert.ok(result.output.includes(changed.backup));
+    assert.ok(result.output.includes(missing.backup));
+    assert.equal(read(state), before);
+  }
+  const entry = join(root, 'bin/skill-shelf.mjs');
+  for (const command of ['uninstall', 'status', 'uninstall']) {
+    const result = run(command, { entry });
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /未恢复|待恢复/);
+    for (const item of [changed, missing, occupied]) {
+      assert.ok(result.output.includes(item.path));
+      assert.ok(result.output.includes(item.backup));
+    }
+    assert.deepEqual(json(state).backups, [changed, missing, occupied]);
+    assert.equal(read(join(occupied.path, 'local.txt')), 'keep');
+    assert.equal(read(join(changed.backup, 'notes.txt')), 'mine');
+    assert.match(read(join(safe.path, 'SKILL.md')), /Hello/);
+    assert.equal(exists(changed.path), false);
+  }
+  fs.unlinkSync(join(changed.backup, 'notes.txt'));
+  fs.renameSync(missing.backup + '.moved', missing.backup);
+  fs.renameSync(occupied.path, occupied.path + '.personal');
+  ok('uninstall', { entry });
+  assert.equal(exists(root), false);
+  assert.equal(exists(state), false);
+  for (const item of [changed, missing, occupied, safe]) {
+    assert.equal(fingerprint(item.path), fingerprint(join(repo, 'skills/demo')));
+  }
+});
+
+test('only a confirmed upgrade records the first digest for a readable legacy backup', t => {
+  const { repo, home, state, root, run, ok } = fixture(t);
+  const path = join(home, '.codex/skills/demo');
+  fs.cpSync(join(repo, 'skills/demo'), path, { recursive: true });
+  ok('install');
+  const legacy = json(state);
+  const [record] = legacy.backups;
+  delete record.digest;
+  write(state, encode(legacy));
+  write(join(record.backup, 'SKILL.md'), '---\nname: demo\n---\nold revision\n');
+  assert.match(ok('status'), /基线|摘要/);
+  assert.match(ok('update', { flags: ['--dry-run'] }), /基线|摘要/);
+  assert.equal(run('uninstall').status, 1);
+  assert.ok(exists(root));
+  assert.deepEqual(json(state), legacy);
+  fs.renameSync(record.backup, record.backup + '.missing');
+  const failed = run('update');
+  assert.equal(failed.status, 1, failed.output);
+  assert.ok(failed.output.includes(record.backup));
+  assert.deepEqual(json(state), legacy);
+  fs.renameSync(record.backup + '.missing', record.backup);
+  ok('update');
+  assert.equal(json(state).backups[0].digest, fingerprint(record.backup));
+  ok('uninstall');
+  assert.match(read(join(path, 'SKILL.md')), /old revision/);
+});
+
+test('aliases of the future shared directory use one entry before and after installation', t => {
+  const { home, state, ok } = fixture(t);
+  const shared = join(home, '.agents/skills');
+  const alias = join(home, '.claude/skills');
+  directoryLink(shared, alias);
+  directoryLink(shared, join(home, '.codex/skills'));
+  ok('install', { flags: ['--dry-run'] });
+  assert.equal(exists(shared), false);
+  ok('install');
+  assert.deepEqual(json(state).links.map(link => link.path), [
+    join(shared, 'demo'), join(home, '.gemini/config/skills/demo')
+  ]);
+  assert.match(read(join(alias, 'demo/SKILL.md')), /Hello/);
+  ok('status');
+  ok('update');
+  ok('uninstall');
+  assert.ok(fs.lstatSync(alias).isSymbolicLink());
+  assert.equal(exists(join(alias, 'demo')), false);
+});
+
+for (const ready of [false, true]) {
+  test(`an earlier client alias keeps the recorded path when its target starts ${ready ? 'present' : 'missing'}`, t => {
+    const { home, state, ok } = fixture(t);
+    const target = join(home, '.gemini/config/skills');
+    const alias = join(home, '.claude/skills');
+    if (ready) mkdir(target);
+    directoryLink(target, alias);
+    ok('install');
+    const original = json(state);
+    assert.equal(original.links.length, 2);
+    assert.ok(original.links.some(link => link.path === join(ready ? alias : target, 'demo')));
+    assert.match(read(join(alias, 'demo/SKILL.md')), /Hello/);
+    ok('status');
+    ok('update');
+    ok('update', { flags: ['--adopt-links'] });
+    assert.deepEqual(json(state), original);
+    ok('uninstall');
+    assert.ok(fs.lstatSync(alias).isSymbolicLink());
+    assert.equal(exists(join(target, 'demo')), false);
+  });
+}
+
+test('an unrelated dangling client or legacy directory is reported and left alone', t => {
+  const { home, state, ok } = fixture(t);
+  const other = join(home, 'other/skills');
+  const broken = [join(home, '.claude/skills'), join(home, '.codex/skills')];
+  for (const path of broken) directoryLink(other, path);
+  const output = ok('install');
+  for (const path of broken) {
+    assert.ok(output.split('\n').some(line => line.includes(path) && /失效|无效|跳过/.test(line)), output);
+  }
+  assert.match(read(join(home, '.agents/skills/demo/SKILL.md')), /Hello/);
+  assert.match(read(join(home, '.gemini/config/skills/demo/SKILL.md')), /Hello/);
+  assert.equal(json(state).links.length, 2);
+  ok('status');
+  ok('update');
+  ok('uninstall');
+  assert.equal(exists(other), false);
+  for (const path of broken) assert.ok(fs.lstatSync(path).isSymbolicLink());
+});
+
+test('unrecorded links require explicit adoption and a third-party target stays independent', t => {
+  const { home, repo, state, run, ok } = fixture(t);
+  ok('install');
+  const recorded = json(state);
+  const [lost, foreign] = recorded.links.splice(0, 2);
+  write(state, encode(recorded));
+  const other = join(home, 'external/demo');
+  fs.cpSync(join(repo, 'skills/demo'), other, { recursive: true });
+  fs.unlinkSync(foreign.path);
+  directoryLink(other, foreign.path);
+  for (const command of ['status', 'update', 'update', 'uninstall']) {
+    const result = run(command);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /update --adopt-links/);
+    assert.ok(result.output.includes(lost.path));
+    assert.deepEqual(json(state), recorded);
+    assert.match(read(join(lost.path, 'SKILL.md')), /Hello/);
+  }
+  const preview = ok('update', { flags: ['--adopt-links', '--dry-run'] });
+  assert.match(preview, /接管/);
+  assert.deepEqual(json(state), recorded);
+  ok('update', { flags: ['--adopt-links'] });
+  const managed = json(state).links;
+  assert.ok(managed.some(item => item.path === lost.path));
+  assert.ok(!managed.some(item => item.path === foreign.path));
+  ok('status');
+  ok('uninstall');
+  assert.equal(exists(lost.path), false);
+  assert.equal(fs.realpathSync(foreign.path), fs.realpathSync(other));
+});
+
+function fileIdentity(path) {
+  const { dev, ino, birthtimeNs } = fs.lstatSync(path, { bigint: true });
+  return { dev, ino, birthtimeNs };
+}
+
+test('same-revision updates verify the remote and only repair missing entries or add new clients', t => {
+  const { repo, home, root, state, ok, run } = fixture(t);
+  ok('install');
+  const [missing, intact] = json(state).links;
+  const stable = [root, join(root, 'skills/demo/SKILL.md'), intact.path];
+  const initial = stable.map(fileIdentity);
+  const ledger = fileIdentity(state);
+  const trace = join(home, 'git-events.jsonl');
+  ok('update', { env: { ...process.env, GIT_TRACE2_EVENT: trace } });
+  const commands = read(trace).trim().split('\n').map(line => JSON.parse(line))
+    .filter(event => event.event === 'cmd_name').map(event => event.name);
+  assert.ok(!commands.includes('clone'), 'unchanged release downloaded again');
+  ok('install');
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  assert.deepEqual(fileIdentity(state), ledger);
+  fs.unlinkSync(missing.path);
+  ok('update');
+  assert.match(read(join(missing.path, 'SKILL.md')), /Hello/);
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  assert.deepEqual(fileIdentity(state), ledger);
+  mkdir(join(home, '.codeium/windsurf'));
+  const newEntry = join(home, '.codeium/windsurf/skills/demo');
+  ok('update');
+  assert.match(read(join(newEntry, 'SKILL.md')), /Hello/);
+  assert.ok(json(state).links.some(link => link.path === newEntry));
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  const updated = fileIdentity(state);
+  fs.renameSync(repo, repo + '.offline');
+  assert.equal(run('update').status, 1);
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  assert.deepEqual(fileIdentity(state), updated);
+  ok('status');
+});
+
+test('an interrupted same-revision repair rolls back only the new entry before retry', t => {
+  const { repo, root, state, home, ok, run } = fixture(t);
+  ok('install');
+  const initial = [root, state].map(fileIdentity);
+  mkdir(join(home, '.codeium/windsurf'));
+  const newEntry = join(home, '.codeium/windsurf/skills/demo');
+  const crash = `
+    const fs = require('node:fs');
+    const original = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      original(from, to);
+      if (to === ${JSON.stringify(newEntry)}) process.exit(65);
+    };
+  `;
+  assert.equal(run('update', { crash }).status, 65);
+  assert.ok(exists(newEntry));
+  assert.deepEqual([root, state].map(fileIdentity), initial);
+  fs.renameSync(repo, repo + '.offline');
+  assert.equal(run('update').status, 1);
+  assert.equal(exists(newEntry), false);
+  assert.deepEqual([root, state].map(fileIdentity), initial);
+  fs.renameSync(repo + '.offline', repo);
+  ok('update');
+  ok('status');
+  assert.match(read(join(newEntry, 'SKILL.md')), /Hello/);
 });

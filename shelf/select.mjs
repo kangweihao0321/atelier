@@ -33,9 +33,10 @@ export function select(catalog, previous) {
         group = item.source;
         lines.push('── ' + group);
       }
+      const missing = item.missingUpstream ? ' ⚠ 上游缺失' : '';
       const flagged = item.scripts.length ? ' ⚠ 脚本' : item.unsupported ? ' ⚠ 专用' : '';
       const marker = selected.has(item.id) ? '[x]' : '[ ]';
-      const text = `${marker} ${item.name}${flagged}  ${item.description}`;
+      const text = `${marker} ${item.name}${missing}${flagged}  ${item.description}`;
       lines.push((start + offset === cursor ? '› ' : '  ') + text.slice(0, Math.max(20, stdout.columns - 10)));
     }
     if (showDetails && visible[cursor]) lines.push(details(visible[cursor]), '按 i 返回');
