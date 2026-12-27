@@ -400,6 +400,42 @@ test('unknown content in a plugin role destination is never moved or overwritten
   assert.ok(exists(file('skills/no-comments')));
 });
 
+test('official pstack resources follow selected capabilities in either selection mode', t => {
+  const { file, names, ok, repo, pack } = bundleFixture(t);
+  write(join(pack, 'skills/tdd/SKILL.md'), skill('tdd'));
+  commit(repo);
+  ok('sync');
+  const lock = read(file('shelf.lock.json'));
+  const resources = file('upstream/pstack.lock.json');
+  const bundle = read(resources);
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'select', include: names };
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  assert.match(ok('sync'), /没有内容变化/);
+  assert.equal(read(file('shelf.lock.json')), lock);
+  assert.equal(read(resources), bundle);
+  ok('add', 'pstack/tdd');
+  ok('remove', ...names.map(name => 'pstack/' + name));
+  assert.ok(exists(file('skills/tdd/SKILL.md')));
+  assert.ok(!exists(resources) && !exists(file('upstream/pstack')));
+  ok('add', 'pstack/poteto-mode');
+  assert.equal(read(resources), bundle);
+  assert.match(read(file('skills/poteto-mode/SKILL.md')), /adapters\/pstack.md/);
+});
+
+test('excluding all pstack skills offline retires the bundle until a dependent skill is selected', t => {
+  const { ok, file, names, mirrors } = bundleFixture(t);
+  ok('sync');
+  const offline = mirrors + '-offline';
+  fs.renameSync(mirrors, offline);
+  ok('remove', ...names.map(name => 'pstack/' + name));
+  assert.ok(!exists(file('upstream/pstack.lock.json')) && !exists(file('upstream/pstack')));
+  fs.renameSync(offline, mirrors);
+  assert.match(ok('sync'), /没有内容变化/);
+  ok('add', 'pstack/poteto-help');
+  assert.ok(exists(file('upstream/pstack/README.md')));
+});
+
 test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
   const { file, home, repo, pack, dev, ok, fail, release, approval } = bundleFixture(t);
   const personal = join(home, '.claude/agents/comment-sicko.md');
