@@ -211,9 +211,11 @@ test('an interruption after replacing the ledger restores it together with the r
 });
 
 test('recovery keeps edits made to a promoted checkout before rollback', t => {
-  const { home, repo, state, root, ok, run } = fixture(t);
+  const { home, repo, state, root, publish, ok, run } = fixture(t);
   ok('install');
   const before = read(state);
+  write(join(repo, 'next.txt'), 'new');
+  publish();
   const crash = `
     const fs = require('node:fs');
     const original = fs.renameSync;
@@ -456,4 +458,66 @@ test('unrecorded links require explicit adoption and a third-party target stays 
   ok('uninstall');
   assert.equal(exists(lost.path), false);
   assert.equal(fs.realpathSync(foreign.path), fs.realpathSync(other));
+});
+
+function fileIdentity(path) {
+  const { dev, ino, birthtimeNs } = fs.lstatSync(path, { bigint: true });
+  return { dev, ino, birthtimeNs };
+}
+
+test('same-revision updates verify the remote and only repair missing entries or add new clients', t => {
+  const { repo, home, root, state, ok, run } = fixture(t);
+  ok('install');
+  const [missing, intact] = json(state).links;
+  const stable = [root, join(root, 'skills/demo/SKILL.md'), intact.path];
+  const initial = stable.map(fileIdentity);
+  const ledger = fileIdentity(state);
+  ok('update');
+  ok('install');
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  assert.deepEqual(fileIdentity(state), ledger);
+  fs.unlinkSync(missing.path);
+  ok('update');
+  assert.match(read(join(missing.path, 'SKILL.md')), /Hello/);
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  assert.deepEqual(fileIdentity(state), ledger);
+  mkdir(join(home, '.codeium/windsurf'));
+  const newEntry = join(home, '.codeium/windsurf/skills/demo');
+  ok('update');
+  assert.match(read(join(newEntry, 'SKILL.md')), /Hello/);
+  assert.ok(json(state).links.some(link => link.path === newEntry));
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  const updated = fileIdentity(state);
+  fs.renameSync(repo, repo + '.offline');
+  assert.equal(run('update').status, 1);
+  assert.deepEqual(stable.map(fileIdentity), initial);
+  assert.deepEqual(fileIdentity(state), updated);
+  ok('status');
+});
+
+test('an interrupted same-revision repair rolls back only the new entry before retry', t => {
+  const { repo, root, state, home, ok, run } = fixture(t);
+  ok('install');
+  const initial = [root, state].map(fileIdentity);
+  mkdir(join(home, '.codeium/windsurf'));
+  const newEntry = join(home, '.codeium/windsurf/skills/demo');
+  const crash = `
+    const fs = require('node:fs');
+    const original = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      original(from, to);
+      if (to === ${JSON.stringify(newEntry)}) process.exit(65);
+    };
+  `;
+  assert.equal(run('update', { crash }).status, 65);
+  assert.ok(exists(newEntry));
+  assert.deepEqual([root, state].map(fileIdentity), initial);
+  fs.renameSync(repo, repo + '.offline');
+  assert.equal(run('update').status, 1);
+  assert.equal(exists(newEntry), false);
+  assert.deepEqual([root, state].map(fileIdentity), initial);
+  fs.renameSync(repo + '.offline', repo);
+  ok('update');
+  ok('status');
+  assert.match(read(join(newEntry, 'SKILL.md')), /Hello/);
 });
