@@ -71,9 +71,7 @@ test('a concurrent note survives rollback alongside the original skill', async t
   await assert.rejects(add(), /上次同步尚未恢复/);
 });
 
-test('a permission change to a skill folder invalidates the preview', {
-  skip: process.platform === 'win32' && 'Windows does not expose POSIX permission bits on directories'
-}, async t => {
+test('changes to skill permissions invalidate the preview', async t => {
   const { dev, mirrors } = workspace(t);
   const sources = { matt: { repository: 'example/matt', path: 'skills', include: ['tdd'] } };
   write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
@@ -81,12 +79,19 @@ test('a permission change to a skill folder invalidates the preview', {
   await manage(dev, 'sync', [], { mirrors, yes: true });
   for (const path of manifests) write(join(dev, path), '{"version":"1.0.0"}');
   const target = join(dev, 'skills/tdd');
-  fs.chmodSync(target, 0o755);
-  await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors }, async () => {
-    fs.chmodSync(target, 0o700);
+  const entry = join(target, 'SKILL.md');
+  const removeAfterChange = (path, mode) => manage(dev, 'remove', ['matt/tdd'], { mirrors }, async () => {
+    fs.chmodSync(path, mode);
     return true;
-  }), /预览后/);
-  assert.equal(fs.statSync(target).mode & 0o777, 0o700);
+  });
+  await assert.rejects(removeAfterChange(entry, 0o444), /预览后/);
+  assert.equal(fs.statSync(entry).mode & 0o200, 0);
+  fs.chmodSync(entry, 0o644);
+  if (process.platform !== 'win32') {
+    fs.chmodSync(target, 0o755);
+    await assert.rejects(removeAfterChange(target, 0o700), /预览后/);
+    assert.equal(fs.statSync(target).mode & 0o777, 0o700);
+  }
 });
 
 test('a retry can take an empty lock but cannot interrupt its new owner', async t => {
@@ -177,4 +182,20 @@ test('an inventory cannot follow an existing link to a missing file', t => {
   assert.equal(run(link).status, 1);
   assert.ok(!exists(missing));
   assert.ok(fs.lstatSync(link).isSymbolicLink());
+});
+
+test('an inventory requires a file name, not a directory path', t => {
+  const { base, run } = inventoryFixture(t);
+  const path = join(base, 'reports');
+  assert.equal(run(path + '/').status, 1);
+  assert.ok(!exists(path));
+});
+
+test('a workspace link to an external directory is still a workspace path', t => {
+  const { base, dev, run } = inventoryFixture(t);
+  const outside = join(base, 'reports');
+  mkdir(outside);
+  fs.symlinkSync(outside, join(dev, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(run('link/inventory.json').status, 1);
+  assert.ok(!exists(join(outside, 'inventory.json')));
 });
