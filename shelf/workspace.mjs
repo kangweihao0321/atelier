@@ -50,7 +50,7 @@ function stamp(path) {
   if (stat.isFile()) return stat.mode + ':' + digest(fs.readFileSync(path));
   check(stat.isDirectory(), '无法核对链接或特殊文件 ' + path);
   const children = fs.readdirSync(path).sort().map(name => [name, stamp(join(path, name))]);
-  return digest(encode(children));
+  return stat.mode + ':' + digest(encode(children));
 }
 
 export function snapshot(root) {
@@ -68,28 +68,35 @@ function verify(path, expected) {
   check(stamp(path) === (expected ?? null), '预览后内容变化，已停止同步 ' + path);
 }
 
+function move(from, to) {
+  check(!exists(to), '目标已被占用 ' + to);
+  mkdir(dirname(to));
+  fs.renameSync(from, to);
+}
+
 export function applyPreview(root, staging, paths, before, prepared) {
   check(encode([...snapshot(root)]) === encode([...before]), '预览后本地内容变化，请重新检查');
   check(encode([...snapshot(staging)]) === encode([...prepared]), '预览后待写入内容变化，请重新检查');
   const backup = fs.mkdtempSync(join(root, '.shelf-rollback-'));
   const undo = [];
-  function move(from, to) {
-    check(!exists(to), '目标已被占用 ' + to);
-    mkdir(dirname(to));
-    fs.renameSync(from, to);
-    undo.push(() => {
-      check(!exists(from), '恢复位置已被占用 ' + from);
-      fs.renameSync(to, from);
-    });
-  }
   try {
     for (const path of paths) {
       const dest = join(root, path);
       const saved = join(backup, path);
       const next = join(staging, path);
-      if (exists(dest)) move(dest, saved);
+      if (exists(dest)) {
+        move(dest, saved);
+        undo.push(() => move(saved, dest));
+      }
       verify(saved, before.get(path));
-      if (exists(next)) move(next, dest);
+      if (exists(next)) {
+        move(next, dest);
+        undo.push(() => {
+          const incoming = join(backup, 'incoming', path);
+          move(dest, incoming);
+          verify(incoming, prepared.get(path));
+        });
+      }
       verify(dest, prepared.get(path));
     }
     for (const path of paths) {
