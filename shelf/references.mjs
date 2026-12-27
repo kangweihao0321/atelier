@@ -4,7 +4,6 @@ import { roles } from './pstack-rules.mjs';
 
 const token = /⟦未收录 ([\w-]+\/[\w-]+)⟧|(?<![\w-])[a-z0-9][a-z0-9_-]*(?![\w-])/g;
 
-// Analysis and renaming use the same line numbers and protected regions.
 function* referenceLines(path, lines) {
   const yaml = /\.ya?ml$/i.test(path);
   let header = lines[0].trim() === '---';
@@ -51,8 +50,7 @@ function referenceKind(line, name, offset, source) {
   return null;
 }
 
-// A backticked command is a reference. An expression containing one is an example.
-function referenceText(line) {
+function maskExamplesAndUrls(line) {
   return line.replace(/https?:\/\/[^\s)]+|(`+)(.+?)\1/g, (span, quote, code) => {
     if (quote && /^(?:[/$]|\.\.\/|[\w-]+$)/.test(code)) return span;
     return ' '.repeat(span.length);
@@ -78,7 +76,7 @@ export function dependencies(item, rules) {
           }
         }
       }
-      for (const match of referenceText(line).matchAll(token)) {
+      for (const match of maskExamplesAndUrls(line).matchAll(token)) {
         const name = match[0];
         if (match[1] || name === item.name) continue;
         const required = rules.requiredIfReferenced?.includes(name);
@@ -134,7 +132,7 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
           replacements.get(name) === published ? start + published + end : match);
         continue;
       }
-      const visible = referenceText(line);
+      const visible = maskExamplesAndUrls(line);
       const rendered = line.replace(token, (name, missing, offset) => {
         if (visible[offset] === ' ') return name;
         if (missing) {

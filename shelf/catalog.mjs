@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { check, exists, files, git, json, read, remove, validName } from './common.mjs';
 import { isBundle, pstackRules } from './pstack-rules.mjs';
 import { dependencies } from './references.mjs';
+import { scriptFiles } from './scripts.mjs';
 
 const required = {
   'matt/grill-me': ['grilling'],
@@ -120,17 +121,6 @@ function discover(folder) {
     .flatMap(child => discover(join(folder, child.name)));
 }
 
-export function scriptFiles(folder, paths) {
-  return paths.filter(path => {
-    const full = join(folder, path);
-    if (/(^|\/)(package\.json|bun\.lockb?|[\w.-]+\.lock|Makefile|Dockerfile)$/i.test(path)) return true;
-    if (/\.(sh|bash|zsh|py|js|ts|mjs|cjs|ps1|cmd|bat|rb|exe|dll|so|jar|java|lean|wasm|tsx|jsx|fish|pl|vbs|php|lua|go|rs|swift|dylib|com)$/i.test(path)) return true;
-    const data = fs.readFileSync(full);
-    return (process.platform !== 'win32' && (fs.statSync(full).mode & 0o111) !== 0) ||
-      data.subarray(0, 2).toString() === '#!' || /(^hooks:|(?:^|[ \t])!\x60[^\x60]+\x60|"(preinstall|postinstall)":)/m.test(data.toString());
-  });
-}
-
 export function inspect(origin, folder, originalName) {
   const { source, repo, bundled, knownNames, record } = origin;
   const { repository, revision } = record ?? origin;
@@ -155,7 +145,6 @@ export function inspect(origin, folder, originalName) {
 }
 
 export function reviewedSkills(root, settings, previous) {
-  // Published files can refer to aliases from the previous selection.
   const aliases = new Map(Object.entries(previous).map(([id, record]) =>
     [id.split('/')[0] + '/' + record.name, id]));
   const originalId = id => aliases.get(id) ?? id;

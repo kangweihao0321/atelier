@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -7,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { ask, check, clone, encode, exists, fingerprint, git, json, mkdir, official, read, validName, write } from './common.mjs';
 import { withInstallation } from './install-transaction.mjs';
 import { discoverAgents } from './agents.mjs';
+import { adapterPath, defaultLayout } from './pstack-rules.mjs';
+import { verifiedBundle } from './pstack.mjs';
 
 const windows = process.platform === 'win32';
 
@@ -62,11 +63,10 @@ export function directoryLink(target, path, platform = process.platform, symlink
   }
 }
 
-const defaultLayout = json(fileURLToPath(new URL('./install-layout.json', import.meta.url)));
 const metadata = name => ['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(basename(name));
 const managedFile = name => !metadata(name);
 
-function skillNames(root, installed) {
+function inspectRelease(root, installed) {
   const include = installed ? managedFile : undefined;
   const skills = join(root, 'skills');
   const names = exists(skills) ? fs.readdirSync(skills).filter(name => !name.startsWith('.') && !metadata(name)) : [];
@@ -82,12 +82,9 @@ function skillNames(root, installed) {
     check(names.includes(item.name) && fingerprint(join(skills, item.name), include) === item.content,
       '技能内容与记录不一致 ' + item.name);
   }
-  const bundle = json(join(root, 'upstream/pstack.lock.json'));
-  if (bundle) {
-    check(fingerprint(join(root, 'upstream/pstack'), include) === bundle.content, 'pstack 配套文件校验失败');
-    check(exists(join(root, 'adapters/pstack.md')), '缺少客户端适配说明');
-  }
-  return names;
+  const bundle = verifiedBundle(root, include);
+  if (bundle) check(exists(join(root, adapterPath)), '缺少客户端适配说明');
+  return { names, bundle };
 }
 
 function shellLauncher(entry) {
@@ -145,7 +142,8 @@ function installationRules(layout, release) {
   const directories = new Set(layout.managed.filter(link => !link.role).map(link => dirname(link.path)));
   const agents = discoverAgents(layout.home, layout.isolated, rules.clients ?? defaultLayout.clients, directories);
   const entries = [];
-  for (const name of skillNames(release, release === layout.root)) {
+  const { names, bundle } = inspectRelease(release, release === layout.root);
+  for (const name of names) {
     const incoming = join(release, 'skills', name);
     const target = join(layout.root, 'skills', name);
     for (const { directory, legacy } of agents.groups) {
@@ -153,7 +151,7 @@ function installationRules(layout, release) {
       entries.push({ link, incoming, legacy: legacy.map(dir => join(dir, name)) });
     }
   }
-  if (exists(join(release, 'upstream/pstack.lock.json'))) {
+  if (bundle) {
     const records = json(join(release, 'shelf.lock.json'));
     for (const [name, skill] of Object.entries(rules.roles)) {
       validName(name);

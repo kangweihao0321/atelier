@@ -1,8 +1,10 @@
 import fs from 'node:fs';
-import { dirname, join } from 'node:path';
-import { check, digest, encode, exists, fingerprint, json, mkdir, read, validName, write } from './common.mjs';
+import { join } from 'node:path';
+import { check, copyFiles, encode, exists, fingerprint, json, read, validName, write } from './common.mjs';
 import { recordSelection } from './catalog.mjs';
-import { adaptEntry, bundleLock, scriptHashes, stageBundle } from './pstack.mjs';
+import { adaptEntry, stageBundle } from './pstack.mjs';
+import { bundleLock, bundlePath } from './pstack-rules.mjs';
+import { scriptApproval, scriptHashes } from './scripts.mjs';
 import { lockFile, manifests } from './workspace.mjs';
 import { checkDependencies, rewriteReferences } from './references.mjs';
 
@@ -21,22 +23,6 @@ function planNames(items, personal) {
     names.set(item.id, validName(name));
   }
   return names;
-}
-
-function copySkill(item, target, names, notes, previousNames) {
-  // Publish only the regular files inspected by the catalog.
-  for (const relative of item.paths) {
-    const destination = join(target, relative);
-    mkdir(dirname(destination));
-    fs.copyFileSync(join(item.folder, relative), destination, fs.constants.COPYFILE_EXCL);
-  }
-  if (item.bundled && !item.record) adaptEntry(item, target);
-  rewriteReferences(item, target, names, notes, item.record ? previousNames : undefined);
-}
-
-function approval(id, record, message) {
-  const token = digest(encode({ id, record }));
-  return { token, message: message + '\n来源提交 ' + record.revision + '\n--approve-scripts ' + token };
 }
 
 export function preparePlan({ root, settings, selected, catalog, origins, previous, refresh }, staging) {
@@ -59,17 +45,12 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
   const notes = new Set();
   const risks = [];
   const paths = new Set();
-  const origin = settings.bundled ? origins.find(item => item.source === 'pstack') : null;
-  if (refresh || !exists(join(root, bundleLock))) {
-    const warnings = [];
-    stageBundle({ root, staging, origin, paths, actions, risks: warnings });
-    for (const message of warnings) {
-      risks.push(approval('pstack:resources', json(join(staging, bundleLock)), message));
-    }
-  } else {
-    check(settings.bundled, '整包模式已变化，请先使用 sync 核对配套资源');
-    check(fingerprint(join(root, 'upstream/pstack')) === json(join(root, bundleLock)).content,
-      'pstack 配套目录有本地改动或缺失，请先核对');
+  const bundle = stageBundle({ root, staging, origins, bundled: settings.bundled, refresh });
+  if (bundle) {
+    actions.push(bundle.action);
+    paths.add(bundlePath);
+    paths.add(bundleLock);
+    if (bundle.approval) risks.push(bundle.approval);
   }
   for (const [id, old] of Object.entries(previous)) {
     if (catalog.get(id)?.missingUpstream) {
@@ -85,10 +66,12 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
     const old = previous[id];
     const name = names.get(id);
     const target = join(staging, 'skills', name);
-    copySkill(item, target, names, notes, previousNames);
+    copyFiles(item.folder, target, item.paths);
+    const scripts = item.record?.scripts ?? scriptHashes(target, item.scripts);
+    adaptEntry(item, target);
+    rewriteReferences(item, target, names, notes, item.record ? previousNames : undefined);
     const content = fingerprint(target);
     const upstream = item.record?.upstream ?? fingerprint(item.folder);
-    const scripts = item.record?.scripts ?? scriptHashes(item.folder, item.scripts);
     const changed = !old || old.content !== content || old.upstream !== upstream ||
       old.path !== path || old.repository !== repository || old.name !== name || encode(scripts) !== encode(old.scripts);
     if (!changed) {
@@ -101,16 +84,13 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
     const change = !old ? '+ 新增' : old.name === name ? '↑ 更新' : '↔ 改名 ' + old.name + ' →';
     actions.push(`${change} ${name} · ${id} ${old ? old.revision.slice(0, 9) + ' → ' : ''}${revision.slice(0, 9)}`);
     if (old && old.path !== path) notes.add(`上游路径变化 ${old.path} → ${path}`);
-    const changedScripts = Object.keys(scripts).filter(path => scripts[path] !== old?.scripts[path]);
-    if (changedScripts.length) {
-      const files = changedScripts.map(path => path + '  ' + scripts[path]);
-      risks.push(approval(id, next[id], `⚠ ${id} · ${item.risk}\n${files.join('\n')}`));
-    }
+    const approval = scriptApproval(id, next[id], old, `⚠ ${id} · ${item.risk}`);
+    if (approval) risks.push(approval);
   }
   for (const origin of origins) {
     const file = 'licenses/' + origin.source + '.txt';
     const needed = items.some(item => item.source === origin.source && (refresh || !item.record));
-    if (!needed && !(refresh && settings.bundled && origin.source === 'pstack')) continue;
+    if (!needed && !(refresh && origin.bundled)) continue;
     const license = read(origin.license);
     const existing = exists(join(root, file)) ? read(join(root, file)) : null;
     if (existing !== license) {
