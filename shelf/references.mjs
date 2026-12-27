@@ -81,7 +81,7 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
     const next = publishedName(id);
     if (current !== next) replacements.set(current, next);
   }
-  if (!replacements.size && !item.locked) return;
+  if (!replacements.size && !item.record) return;
   for (const path of item.paths.filter(file => /\.(md|ya?ml)$/i.test(file))) {
     const file = join(target, path);
     const text = read(file);
@@ -92,7 +92,7 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
       }
       const rendered = line.replace(token, (name, missing, offset) => {
         if (missing) {
-          if (!item.locked || !missing.startsWith(prefix)) return name;
+          if (!item.record || !missing.startsWith(prefix)) return name;
           const next = publishedName(missing);
           return line[offset - 1] === ']' && next !== name ? `(../${next}/SKILL.md)` : next;
         }

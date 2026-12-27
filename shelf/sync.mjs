@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ask, check, digest, encode, exists, fingerprint, json, mkdir, read, remove, validName, write } from './common.mjs';
-import { config, details, inspect, recordSelection, withCatalog } from './catalog.mjs';
+import { config, details, recordSelection, reviewedSkills, withCatalog } from './catalog.mjs';
 import { adaptEntry, bundleLock, scriptHashes, stageBundle } from './pstack.mjs';
 import { matches, select } from './select.mjs';
 import { applyPreview, exportInventory, lockFile, manifests, snapshot, withWriter } from './workspace.mjs';
@@ -9,23 +9,26 @@ import { checkDependencies, rewriteReferences } from './references.mjs';
 
 export function listSkills(root) {
   const records = json(join(root, lockFile), {});
+  const byName = new Map(Object.entries(records).map(([id, record]) =>
+    [record.name, id + ' @ ' + record.revision.slice(0, 10)]));
   const skills = join(root, 'skills');
   if (!exists(skills)) return;
   for (const name of fs.readdirSync(skills).sort()) {
     if (!exists(join(skills, name, 'SKILL.md'))) continue;
-    const record = Object.entries(records).find(([, value]) => value.name === name);
-    console.log(name, record ? record[0] + ' @ ' + record[1].revision.slice(0, 10) : '个人技能');
+    console.log(name, byName.get(name) ?? '个人技能');
   }
 }
 
 function planNames(items, personal) {
   const names = new Map();
-  const used = new Set(personal.map(name => name.toLowerCase()));
+  const reserved = new Set(personal.map(name => name.toLowerCase()));
+  const used = new Set(reserved);
+  const counts = new Map();
+  for (const { name } of items) counts.set(name, (counts.get(name) ?? 0) + 1);
   for (const item of items) {
-    check(!personal.some(name => name.toLowerCase() === item.name),
+    check(!reserved.has(item.name),
       `个人技能与上游重名 ${item.name}，请先为个人技能改名`);
-    const duplicates = items.filter(other => other.name === item.name);
-    const name = duplicates.length > 1 ? item.source + '-' + item.name : item.name;
+    const name = counts.get(item.name) > 1 ? item.source + '-' + item.name : item.name;
     check(!used.has(name), `名称冲突 ${name}，请先处理重名`);
     used.add(name);
     names.set(item.id, validName(name));
@@ -40,38 +43,18 @@ function copySkill(item, target, names, notes, previousNames) {
     mkdir(dirname(destination));
     fs.copyFileSync(join(item.folder, relative), destination, fs.constants.COPYFILE_EXCL);
   }
-  if (item.bundled && !item.locked) adaptEntry(item, target);
-  rewriteReferences(item, target, names, notes, item.locked ? previousNames : undefined);
+  if (item.bundled && !item.record) adaptEntry(item, target);
+  rewriteReferences(item, target, names, notes, item.record ? previousNames : undefined);
 }
 
-// A selection edits the installed set, never the upstream revision of a retained skill.
-// Its current published files already contain the previous aliases and adapters.
-function retainVersions(root, settings, previous, catalog, origins) {
+function selectionCatalog(upstream, reviewed, origins) {
   const checked = new Set(origins.map(origin => origin.source));
-  const ids = new Map(Object.entries(previous).map(([id, record]) =>
-    [id.split('/')[0] + '/' + record.name, id]));
-  const known = new Map();
-  for (const id of [...settings.baseline, ...ids.keys(), ...Object.keys(previous)]) {
-    const [source, name] = id.split('/');
-    if (!known.has(source)) known.set(source, new Set());
-    known.get(source).add(name);
+  const choices = new Map(upstream);
+  for (const [id, skill] of reviewed) {
+    const missingUpstream = checked.has(skill.source) && !upstream.has(id);
+    choices.set(id, { ...skill, missingUpstream });
   }
-  for (const [id, old] of Object.entries(previous)) {
-    const [source, original] = id.split('/');
-    const folder = join(root, 'skills', validName(old.name));
-    check(exists(join(folder, 'SKILL.md')), id + ' 有本地改动或缺失');
-    const item = inspect({
-      source, repo: root, repository: old.repository, revision: old.revision, knownNames: known.get(source),
-      bundled: settings.bundled && source === 'pstack', locked: true
-    }, folder, original);
-    item.path = old.path;
-    item.missingUpstream = checked.has(source) && !catalog.has(id);
-    for (const key of ['dependencies', 'optional']) {
-      item[key] = item[key].map(dep => ids.get(dep) ?? dep);
-    }
-    item.references = new Map([...item.references].map(([dep, path]) => [ids.get(dep) ?? dep, path]));
-    catalog.set(id, item);
-  }
+  return choices;
 }
 
 function approval(id, record, message) {
@@ -127,8 +110,8 @@ function preview(root, staging, settings, selected, catalog, origins, previous, 
     const target = join(staging, 'skills', name);
     copySkill(item, target, names, notes, previousNames);
     const content = fingerprint(target);
-    const upstream = item.locked ? old.upstream : fingerprint(item.folder);
-    const scripts = item.locked ? old.scripts : scriptHashes(item.folder, item.scripts);
+    const upstream = item.record?.upstream ?? fingerprint(item.folder);
+    const scripts = item.record?.scripts ?? scriptHashes(item.folder, item.scripts);
     const changed = !old || old.content !== content || old.upstream !== upstream ||
       old.path !== path || old.repository !== repository || old.name !== name || encode(scripts) !== encode(old.scripts);
     if (!changed) {
@@ -149,7 +132,7 @@ function preview(root, staging, settings, selected, catalog, origins, previous, 
   }
   for (const origin of origins) {
     const file = 'licenses/' + origin.source + '.txt';
-    const needed = items.some(item => item.source === origin.source && (refresh || !item.locked));
+    const needed = items.some(item => item.source === origin.source && (refresh || !item.record));
     if (!needed && !(refresh && settings.bundled && origin.source === 'pstack')) continue;
     const license = read(origin.license);
     if (!refresh && exists(join(root, file))) {
@@ -238,8 +221,10 @@ async function planChanges(root, command, args, options, confirm) {
   const sources = selecting && command !== 'select'
     ? Object.fromEntries(Object.entries(settings.sources).filter(([key]) => requested.has(key)))
     : settings.sources;
-  return withCatalog({ ...settings, sources }, options.mirrors, async (catalog, origins) => {
-    if (selecting) retainVersions(root, settings, previous, catalog, origins);
+  return withCatalog({ ...settings, sources }, options.mirrors, async (upstream, origins) => {
+    const catalog = selecting
+      ? selectionCatalog(upstream, reviewedSkills(root, settings, previous), origins)
+      : upstream;
     if (options.inventory) {
       const inventory = [...catalog.values()].map(({ id, description, repository, path, scripts }) =>
         ({ id, description, url: `https://github.com/${repository}/tree/main/${path}`, scripts: Boolean(scripts.length) }));
