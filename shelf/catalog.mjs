@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname, relative } from 'node:path';
+import { basename, join, dirname, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { check, exists, files, git, json, read, remove, validName } from './common.mjs';
+import { adapters, bundleOnly, isBundle, requiredSkills, roles, scriptNotes } from './pstack-rules.mjs';
+import { dependencies } from './references.mjs';
 
 const required = {
-  'pstack/teach': ['how', 'why'],
   'matt/grill-me': ['grilling'],
   'matt/grill-with-docs': ['grilling', 'domain-modeling'],
   'matt/implement': ['tdd', 'code-review'],
@@ -14,17 +15,7 @@ const required = {
   'matt/wayfinder': ['grilling']
 };
 
-const external = {
-  'pstack/poteto-mode': '依赖 poteto-agent、Cursor 配置和多项外部工作流，无法作为独立技能完整运行',
-  'pstack/no-comments': '依赖未收录的 comment-sicko 子代理',
-  'pstack/poteto-help': '依赖整套 pstack、上层 README 和指南',
-  'pstack/setup-pstack': '依赖 Cursor 规则配置及整套工作流'
-};
-
 const riskNotes = {
-  'pstack/poteto-mode': '工作流调用时检查工作树、读取 PR 和会话记录，可能联网并用 Bun 安装依赖。',
-  'pstack/show-me-your-work': '运行 log.sh 时创建或追加决策记录文件。',
-  'pstack/statechart': '验证模型和绘图时可能联网安装 Java、TLC 或 Lean，加载指定的 JavaScript 文件。',
   'matt/diagnosing-bugs': '人工协助复现问题时可复制并运行 Bash 模板，记录输入。',
   'matt/wizard': '手动运行生成的向导时，可打开网址、写入环境配置和 GitHub 密钥。',
   'matt/git-guardrails-claude-code': '配置为 Claude 钩子后会自动检查并拦截部分 Git 命令。',
@@ -40,8 +31,7 @@ export function config(root) {
   check(sources && !Array.isArray(sources) && Object.keys(sources).length, 'shelf.yaml 缺少 sources');
   const selected = new Set();
   const baseline = json(join(root, 'catalog.json'), []);
-  const bundled = sources.pstack?.mode === 'all' && sources.pstack.repository === 'cursor/plugins'
-    && sources.pstack.path === 'pstack/skills';
+  const bundled = isBundle(sources.pstack);
   for (const [source, entry] of Object.entries(sources)) {
     validName(source);
     check(/^[\w-]+\/[\w.-]+$/.test(entry?.repository) &&
@@ -140,30 +130,32 @@ export function scriptFiles(folder, paths) {
   });
 }
 
-function inspect(origin, folder) {
+export function inspect(origin, folder, originalName) {
   const paths = files(folder);
   const body = read(join(folder, 'SKILL.md'));
-  const name = validName(body.match(/^name:\s*["']?([a-z0-9_-]+)["']?[ \t]*\r?$/m)?.[1]);
+  const name = validName(originalName ?? body.match(/^name:\s*["']?([a-z0-9_-]+)["']?[ \t]*\r?$/m)?.[1]);
   const description = (body.match(/^description:[ \t]*(.+)$/m)?.[1] ?? name)
     .replace(/^["']|["']$/g, '').replace(/\p{Cc}/gu, '');
   const id = origin.source + '/' + name;
-  const scripts = scriptFiles(folder, paths);
-  const dependencies = new Set(required[id] ?? []);
-  const optional = [];
-  for (const match of body.matchAll(/\.\.\/([a-z0-9_-]+)\/SKILL\.md/g)) {
-    if (match[1] === name) continue;
-    // The help page is a directory of examples, not a workflow using every skill.
-    if (id === 'pstack/poteto-help') optional.push('pstack/' + match[1]);
-    else dependencies.add(match[1]);
+  const item = {
+    ...origin, id, name, description, folder, paths, scripts: scriptFiles(folder, paths),
+    path: relative(origin.repo, folder).split('\\').join('/')
+  };
+  const pstack = origin.source === 'pstack';
+  const requiredNames = pstack && Object.hasOwn(requiredSkills, name) ? requiredSkills[name] : required[id] ?? [];
+  const capabilities = [];
+  if (pstack && Object.hasOwn(adapters, name)) capabilities.push(adapters[name]);
+  if (pstack) {
+    for (const [role, owner] of Object.entries(roles)) {
+      if (owner === name) capabilities.push('子代理 ' + role);
+    }
   }
-  if (name !== 'setup-matt-pocock-skills' && body.includes('/setup-matt-pocock-skills')) {
-    optional.push('setup-matt-pocock-skills（项目未配置时需要）');
-  }
+  const unsupported = pstack && !origin.bundled && Object.hasOwn(bundleOnly, name) ? bundleOnly[name] : null;
+  const risk = pstack && Object.hasOwn(scriptNotes, name) ? scriptNotes[name] : riskNotes[id];
   return {
-    ...origin, id, name, description, folder, paths, scripts,
-    path: relative(origin.repo, folder).split('\\').join('/'),
-    dependencies: [...dependencies].map(dep => origin.source + '/' + dep),
-    optional: [...new Set(optional)], unsupported: external[id], risk: riskNotes[id] ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
+    ...item, ...dependencies(item, requiredNames, origin.knownNames),
+    capabilities, unsupported, support: capabilities.join('、'),
+    risk: risk ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
   };
 }
 
@@ -176,15 +168,11 @@ export function withCatalog(settings, mirrors, action) {
       console.error(`正在读取 ${entry.repository}…`);
       const origin = checkout(directory, source, entry, mirrors);
       origins.push(origin);
-      for (const folder of discover(origin.skillRoot)) {
+      const folders = discover(origin.skillRoot);
+      origin.knownNames = new Set(folders.map(folder => basename(folder)));
+      origin.bundled = settings.bundled && source === 'pstack';
+      for (const folder of folders) {
         const item = inspect(origin, folder);
-        if (settings.bundled && source === 'pstack') {
-          item.bundled = true;
-          if (item.unsupported) {
-            item.support = '整包配套，运行能力取决于客户端';
-            delete item.unsupported;
-          }
-        }
         check(!catalog.has(item.id), `上游内部重名 ${item.id}`);
         catalog.set(item.id, item);
       }

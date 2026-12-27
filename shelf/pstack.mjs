@@ -2,16 +2,10 @@ import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { check, digest, encode, exists, files, fingerprint, json, mkdir, read, write } from './common.mjs';
 import { scriptFiles } from './catalog.mjs';
+import { adapters, bundleFiles } from './pstack-rules.mjs';
 
 export const bundlePath = 'upstream/pstack';
 export const bundleLock = 'upstream/pstack.lock.json';
-
-const required = [
-  'README.md', 'LICENSE', 'plugin.json', '.cursor-plugin/plugin.json',
-  'agents/poteto-agent.md', 'agents/comment-sicko.md',
-  'docs/guide/README.md', 'docs/harness/claude-code.md',
-  'automations/benny/README.md', 'assets/logo.png'
-];
 
 // Keep the skill tree at the common plugin root. Only non-skill files live here.
 export function stageBundle({ root, staging, origin, paths, actions, risks }) {
@@ -32,7 +26,7 @@ export function stageBundle({ root, staging, origin, paths, actions, risks }) {
   const source = dirname(origin.skillRoot);
   const dest = join(staging, bundlePath);
   const resources = files(source).filter(path => !path.startsWith('skills/'));
-  for (const path of required) check(resources.includes(path), 'pstack 缺少配套文件 ' + path);
+  for (const path of bundleFiles) check(resources.includes(path), 'pstack 缺少配套文件 ' + path);
   if (old) {
     const previous = files(target).filter(path => path.endsWith('/SKILL.md'));
     const current = resources.filter(path => path.endsWith('/SKILL.md'));
@@ -65,7 +59,7 @@ export function scriptHashes(folder, paths) {
 export function adaptEntry(item, folder) {
   const file = join(folder, 'SKILL.md');
   const original = read(file);
-  if (!item.support && !/cursor\/|\bTask\b|[Cc]ursor |subagent/.test(original)) return;
+  if (!Object.hasOwn(adapters, item.name)) return;
   const header = original.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
   check(header, '无法识别技能头部 ' + item.id);
   const note = [
