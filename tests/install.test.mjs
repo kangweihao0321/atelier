@@ -29,14 +29,14 @@ function fixture(t) {
       '-c', 'commit.gpgSign=false', 'commit', '-qm', 'fixture');
   }
   publish();
-  function run(command, { flags = [], crash, entry = resolve('bin/skill-shelf.mjs') } = {}) {
+  function run(command, { flags = [], crash, entry = resolve('bin/skill-shelf.mjs'), env = process.env } = {}) {
     const args = [entry, command, '--from', repo, '--home', home, '--yes', ...flags];
     if (crash) {
       const preload = join(temp, 'interrupt.cjs');
       write(preload, crash);
       args.unshift('--require', preload);
     }
-    const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000, cwd: temp });
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000, cwd: temp, env });
     assert.ifError(result.error);
     return { status: result.status, output: result.stdout + result.stderr };
   }
@@ -479,7 +479,11 @@ test('same-revision updates verify the remote and only repair missing entries or
   const stable = [root, join(root, 'skills/demo/SKILL.md'), intact.path];
   const initial = stable.map(fileIdentity);
   const ledger = fileIdentity(state);
-  ok('update');
+  const trace = join(home, 'git-events.jsonl');
+  ok('update', { env: { ...process.env, GIT_TRACE2_EVENT: trace } });
+  const commands = read(trace).trim().split('\n').map(line => JSON.parse(line))
+    .filter(event => event.event === 'cmd_name').map(event => event.name);
+  assert.ok(!commands.includes('clone'), 'unchanged release downloaded again');
   ok('install');
   assert.deepEqual(stable.map(fileIdentity), initial);
   assert.deepEqual(fileIdentity(state), ledger);
