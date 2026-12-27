@@ -42,7 +42,8 @@ export function stageBundle({ root, staging, origin, paths, actions, risks }) {
   if (old?.content === content && encode(old.scripts) === encode(scripts)) return;
   const changed = Object.keys(scripts).filter(name => old?.scripts[name] !== scripts[name]);
   if (changed.length) {
-    risks.push('⚠ pstack 配套目录发现新脚本或脚本变更，请人工核对用途、联网及写入行为\n' + changed.join('、'));
+    const files = changed.map(path => path + '  ' + scripts[path]);
+    risks.push('⚠ pstack 配套目录发现新脚本或脚本变更，请人工核对用途、联网及写入行为\n' + files.join('\n'));
   }
   const { repository, revision } = origin;
   const version = json(join(dest, 'plugin.json')).version;

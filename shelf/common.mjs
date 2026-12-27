@@ -52,8 +52,8 @@ export function files(root, relative = '') {
     files(root, relative ? relative + '/' + name : name));
 }
 
-export function fingerprint(root) {
-  const entries = files(root).map(name => [name, digest(fs.readFileSync(join(root, name)))]);
+export function fingerprint(root, include = () => true) {
+  const entries = files(root).filter(include).map(name => [name, digest(fs.readFileSync(join(root, name)))]);
   return digest(encode(entries));
 }
 
@@ -75,31 +75,4 @@ export async function ask(question) {
   } finally {
     prompt.close();
   }
-}
-
-// Keep replacements on one filesystem and undo completed moves in reverse order.
-export function replaceAll(base, staged, paths) {
-  const undo = [];
-  const backup = fs.mkdtempSync(join(base, '.shelf-rollback-'));
-  try {
-    for (const relative of paths) {
-      const dest = join(base, relative);
-      const previous = join(backup, relative);
-      const next = join(staged, relative);
-      if (exists(dest)) {
-        mkdir(dirname(previous));
-        fs.renameSync(dest, previous);
-        undo.push(() => fs.renameSync(previous, dest));
-      }
-      if (exists(next)) {
-        mkdir(dirname(dest));
-        fs.renameSync(next, dest);
-        undo.push(() => fs.renameSync(dest, next));
-      }
-    }
-  } catch (error) {
-    for (const restore of undo.reverse()) restore();
-    throw error;
-  }
-  remove(backup);
 }

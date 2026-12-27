@@ -25,7 +25,7 @@ const help = `Skill Shelf · 精选技能管理
 
   --dry-run                只预览
   --yes, -y                接受常规变更，不含脚本授权
-  --approve-scripts        已单独审核本次脚本
+  --approve-scripts 摘要    逐项提供本次预览生成的授权摘要，可重复
   --help, -h               查看帮助`;
 
 async function main() {
@@ -35,7 +35,7 @@ async function main() {
       help: { type: 'boolean', short: 'h' },
       yes: { type: 'boolean', short: 'y' },
       'dry-run': { type: 'boolean' },
-      'approve-scripts': { type: 'boolean' },
+      'approve-scripts': { type: 'string', multiple: true },
       inventory: { type: 'string' },
       mirrors: { type: 'string' },
       home: { type: 'string' },
