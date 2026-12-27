@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative } from 'node:path';
 import { createRequire } from 'node:module';
-import { check, exists, files, git, read, remove, validName } from './common.mjs';
+import { check, exists, files, git, json, read, remove, validName } from './common.mjs';
 
 const required = {
   'pstack/teach': ['how', 'why'],
@@ -39,19 +39,66 @@ export function config(root) {
   const { sources } = document.toJS({ maxAliasCount: 0 }) ?? {};
   check(sources && !Array.isArray(sources) && Object.keys(sources).length, 'shelf.yaml 缺少 sources');
   const selected = new Set();
+  const baseline = json(join(root, 'catalog.json'), []);
+  const bundled = sources.pstack?.mode === 'all' && sources.pstack.repository === 'cursor/plugins'
+    && sources.pstack.path === 'pstack/skills';
   for (const [source, entry] of Object.entries(sources)) {
     validName(source);
     check(/^[\w-]+\/[\w.-]+$/.test(entry?.repository) &&
       typeof entry.path === 'string' && entry.path.split('/').every(part => /^[\w-]+$/.test(part)),
       `请检查 ${source} 的 repository 和 path`);
-    check(Array.isArray(entry.include), `${source}.include 必须是列表，可用 [] 留空`);
-    for (const name of entry.include) {
+    const mode = entry.mode ?? 'select';
+    check(['all', 'select'].includes(mode), `未知模式 ${mode}`);
+    const all = mode === 'all';
+    const field = all ? 'exclude' : 'include';
+    check(!all || !('include' in entry),
+      `${source} 全量模式仅使用 exclude`);
+    check(all || !('exclude' in entry), `${source} 精选模式仅使用 include`);
+    check(Array.isArray(entry[field]), `${source}.${field} 必须是列表，可用 [] 留空`);
+    const listed = new Set();
+    for (const name of entry[field]) {
       const id = source + '/' + validName(name);
-      check(!selected.has(id), `清单重复 ${id}`);
-      selected.add(id);
+      check(!listed.has(id), '清单重复 ' + id);
+      listed.add(id);
+    }
+    if (all) {
+      const known = baseline.filter(id => id.startsWith(source + '/'));
+      check(known.length, `catalog.json 中没有已审核的 ${source} 技能`);
+      for (const id of listed) check(known.includes(id), '排除项未登记 ' + id);
+      for (const id of known) {
+        validName(id.slice(source.length + 1));
+        if (!listed.has(id)) selected.add(id);
+      }
+    } else {
+      for (const id of listed) selected.add(id);
     }
   }
-  return { sources, selected, document };
+  return { sources, selected, document, baseline, bundled };
+}
+
+export function recordSelection(settings, selected) {
+  const { sources, baseline, document } = settings;
+  const updated = new Set(baseline);
+  let changed = false;
+  for (const [source, entry] of Object.entries(sources)) {
+    const belongs = id => id.startsWith(source + '/');
+    const all = entry.mode === 'all';
+    const field = all ? 'exclude' : 'include';
+    const chosen = [...selected].filter(belongs);
+    if (all) {
+      for (const id of chosen) updated.add(id);
+    }
+    const ids = all ? [...updated].filter(id => belongs(id) && !selected.has(id)) : chosen;
+    const names = ids.map(id => id.split('/')[1]);
+    if (names.length !== entry[field].length || names.some(name => !entry[field].includes(name))) {
+      document.setIn(['sources', source, field], names);
+      changed = true;
+    }
+  }
+  return {
+    yaml: changed ? String(document) : null,
+    catalog: updated.size === baseline.length ? null : [...updated].sort()
+  };
 }
 
 // A checkout is only a read-only input. Never install its packages or run its tools.
@@ -82,6 +129,17 @@ function discover(folder) {
     .flatMap(child => discover(join(folder, child.name)));
 }
 
+export function scriptFiles(folder, paths) {
+  return paths.filter(path => {
+    const full = join(folder, path);
+    if (/(^|\/)(package\.json|bun\.lockb?|[\w.-]+\.lock|Makefile|Dockerfile)$/i.test(path)) return true;
+    if (/\.(sh|bash|zsh|py|js|ts|mjs|cjs|ps1|cmd|bat|rb|exe|dll|so|jar|java|lean|wasm|tsx|jsx|fish|pl|vbs|php|lua|go|rs|swift|dylib|com)$/i.test(path)) return true;
+    const data = fs.readFileSync(full);
+    return (process.platform !== 'win32' && (fs.statSync(full).mode & 0o111) !== 0) ||
+      data.subarray(0, 2).toString() === '#!' || /(^hooks:|(?:^|[ \t])!\x60[^\x60]+\x60|"(preinstall|postinstall)":)/m.test(data.toString());
+  });
+}
+
 function inspect(origin, folder) {
   const paths = files(folder);
   const body = read(join(folder, 'SKILL.md'));
@@ -89,18 +147,15 @@ function inspect(origin, folder) {
   const description = (body.match(/^description:[ \t]*(.+)$/m)?.[1] ?? name)
     .replace(/^["']|["']$/g, '').replace(/\p{Cc}/gu, '');
   const id = origin.source + '/' + name;
-  const scripts = paths.filter(path => {
-    const full = join(folder, path);
-    if (/\.(sh|bash|zsh|py|js|ts|mjs|cjs|ps1|cmd|bat|rb|exe|dll|so|jar|java|lean|wasm)$/i.test(path)) return true;
-    const data = fs.readFileSync(full);
-    return (process.platform !== 'win32' && (fs.statSync(full).mode & 0o111) !== 0) ||
-      data.subarray(0, 2).toString() === '#!' || /(^hooks:|(?:^|[ \t])!\x60[^\x60]+\x60|"(preinstall|postinstall)":)/m.test(data.toString());
-  });
+  const scripts = scriptFiles(folder, paths);
   const dependencies = new Set(required[id] ?? []);
-  for (const match of body.matchAll(/\.\.\/([a-z0-9_-]+)\/SKILL\.md/g)) {
-    if (match[1] !== name) dependencies.add(match[1]);
-  }
   const optional = [];
+  for (const match of body.matchAll(/\.\.\/([a-z0-9_-]+)\/SKILL\.md/g)) {
+    if (match[1] === name) continue;
+    // The help page is a directory of examples, not a workflow using every skill.
+    if (id === 'pstack/poteto-help') optional.push('pstack/' + match[1]);
+    else dependencies.add(match[1]);
+  }
   if (name !== 'setup-matt-pocock-skills' && body.includes('/setup-matt-pocock-skills')) {
     optional.push('setup-matt-pocock-skills（项目未配置时需要）');
   }
@@ -108,7 +163,7 @@ function inspect(origin, folder) {
     ...origin, id, name, description, folder, paths, scripts,
     path: relative(origin.repo, folder).split('\\').join('/'),
     dependencies: [...dependencies].map(dep => origin.source + '/' + dep),
-    optional, unsupported: external[id], risk: riskNotes[id] ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
+    optional: [...new Set(optional)], unsupported: external[id], risk: riskNotes[id] ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
   };
 }
 
@@ -123,6 +178,13 @@ export function withCatalog(settings, mirrors, action) {
       origins.push(origin);
       for (const folder of discover(origin.skillRoot)) {
         const item = inspect(origin, folder);
+        if (settings.bundled && source === 'pstack') {
+          item.bundled = true;
+          if (item.unsupported) {
+            item.support = '整包配套，运行能力取决于客户端';
+            delete item.unsupported;
+          }
+        }
         check(!catalog.has(item.id), `上游内部重名 ${item.id}`);
         catalog.set(item.id, item);
       }
@@ -140,7 +202,7 @@ export function details(item) {
     `https://github.com/${item.repository}/tree/${item.revision}/${item.path}`,
     '必需技能 ' + (item.dependencies.join('、') || '未发现'),
     '条件依赖 ' + (item.optional.join('、') || '未发现'),
-    '专用能力 ' + (item.unsupported || '未发现'),
+    '专用能力 ' + (item.unsupported || item.support || '未发现'),
     '目录内容 ' + item.paths.join('、'),
     item.scripts.length ? `⚠ ${item.risk}\n${item.scripts.join('、')}` : '未发现附带脚本'
   ].join('\n');

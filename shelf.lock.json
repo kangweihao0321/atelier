@@ -26,6 +26,454 @@
     "content": "6d4564d5bac806712a3a7b2c04f3f6f04194938e4ebc47a63ad62a040133182f",
     "scripts": {}
   },
+  "pstack/architect": {
+    "name": "architect",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/architect",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "d706392c1146cd9860d101b9c2cdc03cc42741601443705c077a84254b391e41",
+    "content": "d706392c1146cd9860d101b9c2cdc03cc42741601443705c077a84254b391e41",
+    "scripts": {}
+  },
+  "pstack/arena": {
+    "name": "arena",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/arena",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "d9bfb43ad0becfb39ce4a3f6e91325848701ef44b62f10353448e032527e75bd",
+    "content": "6aba34a5c5c634e123dc393fe89455ad3fc586d44af0a8b764b68d81701ebc76",
+    "scripts": {}
+  },
+  "pstack/automate-me": {
+    "name": "automate-me",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/automate-me",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "f7a25931f216593528743e50fabe2ef457fe71d143b85407532d12bfcf64beaf",
+    "content": "6e0cbddcc03cadfdc99f06936b496e75d7241ceaa42befe6ac032d7185629ebd",
+    "scripts": {}
+  },
+  "pstack/benchmark-checklist": {
+    "name": "benchmark-checklist",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/benchmark-checklist",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "4e483130b976b27dcb659f85f8ff09deecf13cbf0b6a96602f4e2800d608cc5e",
+    "content": "4e483130b976b27dcb659f85f8ff09deecf13cbf0b6a96602f4e2800d608cc5e",
+    "scripts": {}
+  },
+  "pstack/blast-radius": {
+    "name": "blast-radius",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/blast-radius",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "57285c8c6d8a8422c815bd372a8b49a355394d152980357f5820fe43cd2946a7",
+    "content": "57285c8c6d8a8422c815bd372a8b49a355394d152980357f5820fe43cd2946a7",
+    "scripts": {}
+  },
+  "pstack/bro": {
+    "name": "bro",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/bro",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "4911732acb040b577c3af7fe83da85a78d2de4764fc3b164618117e8f802af91",
+    "content": "4911732acb040b577c3af7fe83da85a78d2de4764fc3b164618117e8f802af91",
+    "scripts": {}
+  },
+  "pstack/correct": {
+    "name": "correct",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/correct",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "14ce34f8cbebabb3eb3e7ea6a907f5f18b1f980ca78d6da266b8df303a650406",
+    "content": "14ce34f8cbebabb3eb3e7ea6a907f5f18b1f980ca78d6da266b8df303a650406",
+    "scripts": {}
+  },
+  "pstack/create-formal-verification-skill": {
+    "name": "create-formal-verification-skill",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/create-formal-verification-skill",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "2f44d9758d6538f3e2e96032ee991b3a3836b03dc7bd446d970e7e520f740aec",
+    "content": "2f44d9758d6538f3e2e96032ee991b3a3836b03dc7bd446d970e7e520f740aec",
+    "scripts": {}
+  },
+  "pstack/create-verification-skill": {
+    "name": "create-verification-skill",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/create-verification-skill",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "a93c3408aab6c47b792b665c8a116d4ea5acc957719a83723309d5563a5f7cf0",
+    "content": "67c9ab582638fbcb7826065db2da4a583878746875f9e6c4ad154baab4ee2943",
+    "scripts": {}
+  },
+  "pstack/figure-it-out": {
+    "name": "figure-it-out",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/figure-it-out",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "b51cbfcb8e7d85add3779b48e18401d206a157442603edfe520898ccd1bdff29",
+    "content": "fb1e34eac33401dc92c201366f5970530fd1c2ba79a8aeb78eb1ba60063d6ab5",
+    "scripts": {}
+  },
+  "pstack/how": {
+    "name": "how",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/how",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "bbac8a052eb1a9a86e899ef42b89bacaa75f9304781048272e77336abb1f3046",
+    "content": "40c5f0fb941229deeb959576abc86a62553af69db73d99256995f83bb5140f75",
+    "scripts": {}
+  },
+  "pstack/in-your-own-words": {
+    "name": "in-your-own-words",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/in-your-own-words",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "3beca0492b66d83cc246b35b30ec634c870089cc188b2489ee331f429cc8086d",
+    "content": "3beca0492b66d83cc246b35b30ec634c870089cc188b2489ee331f429cc8086d",
+    "scripts": {}
+  },
+  "pstack/interrogate": {
+    "name": "interrogate",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/interrogate",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "b805eef538608d51142ac7d455a8f35a36df21109580aababe2ec4e0b9952691",
+    "content": "b805eef538608d51142ac7d455a8f35a36df21109580aababe2ec4e0b9952691",
+    "scripts": {}
+  },
+  "pstack/ketchup": {
+    "name": "ketchup",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/ketchup",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "4bbce8c77463f8ac8b996c30679f42ae5d5e8fac0be0b490562e2bf0e8e8efc8",
+    "content": "0050f24fa41b54d29e3b9318f86a771a0286005a9a5bd8a5b4aa2735fe04f1ec",
+    "scripts": {}
+  },
+  "pstack/ketchup-video": {
+    "name": "ketchup-video",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/ketchup-video",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "56814ae0e722fd70ce3ae1dbe7ed77dc0fc2d9160fa716fcf83be567acb66a37",
+    "content": "56814ae0e722fd70ce3ae1dbe7ed77dc0fc2d9160fa716fcf83be567acb66a37",
+    "scripts": {}
+  },
+  "pstack/maintain-formal-verification-skill": {
+    "name": "maintain-formal-verification-skill",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/maintain-formal-verification-skill",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "9553a40cc54357f78696f9dbdef5cf070c65c87097196bc125972bce2c5a6d24",
+    "content": "9553a40cc54357f78696f9dbdef5cf070c65c87097196bc125972bce2c5a6d24",
+    "scripts": {}
+  },
+  "pstack/maintain-verification-skill": {
+    "name": "maintain-verification-skill",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/maintain-verification-skill",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "81f0895aa06c02de29efa294319c5d171230059d814e9b7c042323360b1eb5e7",
+    "content": "776dafcdd8bd1e278744f02eb6092a11e17cbab0e1c025021f3d1cb27df7b7a8",
+    "scripts": {}
+  },
+  "pstack/make-bot-ui": {
+    "name": "make-bot-ui",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/make-bot-ui",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "c5c012ac879d3241cc9a19dab9821e6cd96db339b746956d7e5a4be75c23a68e",
+    "content": "c5c012ac879d3241cc9a19dab9821e6cd96db339b746956d7e5a4be75c23a68e",
+    "scripts": {}
+  },
+  "pstack/no-comments": {
+    "name": "no-comments",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/no-comments",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "3b76f1a167101842e1cc2a8558d374bea0bcc85f91b96072cb7347d52bcc487f",
+    "content": "f8befec928bc4836592b0674314d919c0784ec0dbccfeb5abdba4a94e2e27aa0",
+    "scripts": {}
+  },
+  "pstack/no-prose": {
+    "name": "no-prose",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/no-prose",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "7eb5e3143b1706332b1ed56f781c0c7d3ea37ff7ea13201b8c01ea3798fdff70",
+    "content": "1363018e82aead4238371486f726d63f14494e4285893223a2f833c38238bb1a",
+    "scripts": {}
+  },
+  "pstack/poteto-help": {
+    "name": "poteto-help",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/poteto-help",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "1ad28eb9594e12692e6e5d5c4853fbf4ad32b3072cb60f31e7eaa51012d4f891",
+    "content": "e56f4c6ef2a2ce548e4b094cb13e7c1be909f201b1164650c722972af16705c8",
+    "scripts": {}
+  },
+  "pstack/poteto-mode": {
+    "name": "poteto-mode",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/poteto-mode",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "11ce51249a5e4d5ea099e3474bcdf56ef540eec1de6c5d0e85633a3ad552ce1e",
+    "content": "1e9d72b56614f652eed789c8c8dd5e46cc02fce51e28921de5e8a680125d7b31",
+    "scripts": {
+      "scripts/bootstrap.ts": "ccd2ed08fd9da9d0d942e5f2491cfc74bb92d8a08fa51755e0da1ac8de287361",
+      "scripts/bun.lock": "667d9cf7222e9aae3fa42a4be383e657784216e9df115da02227fbc5ac7bbe46",
+      "scripts/package.json": "0b7aa62edc524bf9d3f735b17f10ab7fea22797b80b7edc4a91620a570332d13",
+      "scripts/watch-pr/cli.test.ts": "a35592b4c6da96caf8d47987e9cd503fab6c7774ab87d11a43f24b4b5df2a9d1",
+      "scripts/watch-pr/cli.ts": "89c08863089181a232be782c4b2ed90a1552f44aeecb0dcb7aac2c623620e680",
+      "scripts/watch-pr/fakes.test-helper.ts": "cf0c5ee61b4a73444c1b775cfb6c81a40d312e055dd21a1f5eae6276e54de13f",
+      "scripts/watch-pr/github.test.ts": "9d9f644388f3516364d47f5eb96c1f977dd6f560bd6005b660d90d3b367cf4b9",
+      "scripts/watch-pr/github.ts": "7ba193190d488c8ce0982c85234ebea026e9a595703e99a3c3df0fcd640ddd18",
+      "scripts/watch-pr/policy.test.ts": "7ee38c20ed605f4a255f1f78e5a4be56b3563fcd8d3d65cfeea58d44c3f58d53",
+      "scripts/watch-pr/policy.ts": "2d4823aeea788acab258ec60eb52e7b9e3a23a6649850af128d6ada5c33d7778",
+      "scripts/watch-pr/render.ts": "2b709e86628d5b8fdb61f860e60ababc342b0626c67576305442cf548283a604",
+      "scripts/watch-pr/types.compile.ts": "621af4c9a664fbf699a9737efccdc248abb416df8819c9dc5f824beae2b9b1d6",
+      "scripts/watch-pr/types.ts": "daa66c56220bae084c18cc6d3b0a2c66c0e72206d298e40973b44ee085ce16d2",
+      "scripts/watch-pr/watch-pr": "d955603be6cc0e8b8ffcec722f635192b2261410b1f2929abea94480e47eb5d4",
+      "scripts/worktree-audit.sh": "06be04b38346ded24ce761d373726f98cd9b9737f20ec98214e88b5f08f521b8"
+    }
+  },
+  "pstack/principle-attack-the-premise": {
+    "name": "principle-attack-the-premise",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-attack-the-premise",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "e96a8096d565242866e4c7ecfff6fd2717545d9d5186efac7d0a85f0e3c7bc16",
+    "content": "e96a8096d565242866e4c7ecfff6fd2717545d9d5186efac7d0a85f0e3c7bc16",
+    "scripts": {}
+  },
+  "pstack/principle-boundary-discipline": {
+    "name": "principle-boundary-discipline",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-boundary-discipline",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "62ed3400d0edd0f71ac8092ddb50c245f904840cb683174b102a13256b45c78e",
+    "content": "62ed3400d0edd0f71ac8092ddb50c245f904840cb683174b102a13256b45c78e",
+    "scripts": {}
+  },
+  "pstack/principle-build-the-lever": {
+    "name": "principle-build-the-lever",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-build-the-lever",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "a20d7b6d911666be36b1e93984df1b795335991927e1deffc19702f40a831dfc",
+    "content": "ad56667855a3d1ac81360e1f146702f8884534a0912409aaa7feb16c694bd09c",
+    "scripts": {}
+  },
+  "pstack/principle-encode-lessons-in-structure": {
+    "name": "principle-encode-lessons-in-structure",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-encode-lessons-in-structure",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "c122aeb1a69210b65d7ef77f2c4fd75b9c2c00c61a0009eff9a3fc4b22e8f231",
+    "content": "c122aeb1a69210b65d7ef77f2c4fd75b9c2c00c61a0009eff9a3fc4b22e8f231",
+    "scripts": {}
+  },
+  "pstack/principle-exhaust-the-design-space": {
+    "name": "principle-exhaust-the-design-space",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-exhaust-the-design-space",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "ef29f8a57331b7be8c9a592b516b216751225d70fed37e8a607821c9bbe6509a",
+    "content": "ef29f8a57331b7be8c9a592b516b216751225d70fed37e8a607821c9bbe6509a",
+    "scripts": {}
+  },
+  "pstack/principle-experience-first": {
+    "name": "principle-experience-first",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-experience-first",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "02e9b3303f805f019dc2f2f3b35223c0fa01ca38c38a657f07417984f6f59e75",
+    "content": "02e9b3303f805f019dc2f2f3b35223c0fa01ca38c38a657f07417984f6f59e75",
+    "scripts": {}
+  },
+  "pstack/principle-explain-the-number": {
+    "name": "principle-explain-the-number",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-explain-the-number",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "ec76fd5d54459d77922a5aacf0d4760a3167db2282b44e114838a3bfde71b646",
+    "content": "ec76fd5d54459d77922a5aacf0d4760a3167db2282b44e114838a3bfde71b646",
+    "scripts": {}
+  },
+  "pstack/principle-fix-root-causes": {
+    "name": "principle-fix-root-causes",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-fix-root-causes",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "8b8dc2c4a9d4e10bd5ae1c8e581ebb4fa53d5e775b0e10319cb4bb0a9595ac7a",
+    "content": "8b8dc2c4a9d4e10bd5ae1c8e581ebb4fa53d5e775b0e10319cb4bb0a9595ac7a",
+    "scripts": {}
+  },
+  "pstack/principle-foundational-thinking": {
+    "name": "principle-foundational-thinking",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-foundational-thinking",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "b01fda4c9518f087c791bca00d341b0b2e52088f946b3a762d0f4f820c852a58",
+    "content": "b01fda4c9518f087c791bca00d341b0b2e52088f946b3a762d0f4f820c852a58",
+    "scripts": {}
+  },
+  "pstack/principle-guard-the-context-window": {
+    "name": "principle-guard-the-context-window",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-guard-the-context-window",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "aec6ee2de9ca835432a5fc0234546bfc35b0b48c0119fe76200a743e0a47769e",
+    "content": "22b7922b87619f687ce8f7d1ed1fd55cd8c34aaece67bbcee5c04b47a9eeaeab",
+    "scripts": {}
+  },
+  "pstack/principle-laziness-protocol": {
+    "name": "principle-laziness-protocol",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-laziness-protocol",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "b26ab1c2e7b7886aaaf03d40a39fab6fa05c7263036cad907e374725cdf32a56",
+    "content": "b26ab1c2e7b7886aaaf03d40a39fab6fa05c7263036cad907e374725cdf32a56",
+    "scripts": {}
+  },
+  "pstack/principle-make-operations-idempotent": {
+    "name": "principle-make-operations-idempotent",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-make-operations-idempotent",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "e6698a51063c9af4cd644e13e29e42993739d071d40b0277fbda6279c82a0ff4",
+    "content": "e6698a51063c9af4cd644e13e29e42993739d071d40b0277fbda6279c82a0ff4",
+    "scripts": {}
+  },
+  "pstack/principle-migrate-callers-then-delete-legacy-apis": {
+    "name": "principle-migrate-callers-then-delete-legacy-apis",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-migrate-callers-then-delete-legacy-apis",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "d1ddb7531f744e4293dcc36c73ea1e529da9f83ca33828c36938bc49117e3357",
+    "content": "d1ddb7531f744e4293dcc36c73ea1e529da9f83ca33828c36938bc49117e3357",
+    "scripts": {}
+  },
+  "pstack/principle-minimize-reader-load": {
+    "name": "principle-minimize-reader-load",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-minimize-reader-load",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "997c3c6e4d9572fecfb8134d3ac764be2e78e258e60638264cad9d383bb2dd95",
+    "content": "997c3c6e4d9572fecfb8134d3ac764be2e78e258e60638264cad9d383bb2dd95",
+    "scripts": {}
+  },
+  "pstack/principle-model-the-domain": {
+    "name": "principle-model-the-domain",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-model-the-domain",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "550bfa111689c0a952bbe9a38c399e12a13e19b6011368637493d771b3b87475",
+    "content": "550bfa111689c0a952bbe9a38c399e12a13e19b6011368637493d771b3b87475",
+    "scripts": {}
+  },
+  "pstack/principle-never-block-on-the-human": {
+    "name": "principle-never-block-on-the-human",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-never-block-on-the-human",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "96061feec0dcc3969c852f0ea86ddc6c4e5d6b8b02e965b8280b42c5de9cae36",
+    "content": "96061feec0dcc3969c852f0ea86ddc6c4e5d6b8b02e965b8280b42c5de9cae36",
+    "scripts": {}
+  },
+  "pstack/principle-outcome-oriented-execution": {
+    "name": "principle-outcome-oriented-execution",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-outcome-oriented-execution",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "86ca88c9ff9f72cb15cd932ad10332834d931e3df718babb6f9d2959aa765be7",
+    "content": "86ca88c9ff9f72cb15cd932ad10332834d931e3df718babb6f9d2959aa765be7",
+    "scripts": {}
+  },
+  "pstack/principle-prove-it-works": {
+    "name": "principle-prove-it-works",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-prove-it-works",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "900bc1772ce987c26f108172a6905d90c701614e54f39390a8747668471d305d",
+    "content": "900bc1772ce987c26f108172a6905d90c701614e54f39390a8747668471d305d",
+    "scripts": {}
+  },
+  "pstack/principle-redesign-from-first-principles": {
+    "name": "principle-redesign-from-first-principles",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-redesign-from-first-principles",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "bcce42f7c8a340083fabc402436a510a50b5d709050ba43250689dad228462f7",
+    "content": "bcce42f7c8a340083fabc402436a510a50b5d709050ba43250689dad228462f7",
+    "scripts": {}
+  },
+  "pstack/principle-separate-before-serializing-shared-state": {
+    "name": "principle-separate-before-serializing-shared-state",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-separate-before-serializing-shared-state",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "c4af907e2d547fb1eea43bd01b2d5e0199138d81a98f30b8b94b69fe790655fe",
+    "content": "c4af907e2d547fb1eea43bd01b2d5e0199138d81a98f30b8b94b69fe790655fe",
+    "scripts": {}
+  },
+  "pstack/principle-sequence-verifiable-units": {
+    "name": "principle-sequence-verifiable-units",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-sequence-verifiable-units",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "856a1d654322c01b8c0913366dd2daa7688777d601c16f689661ff8447056d76",
+    "content": "856a1d654322c01b8c0913366dd2daa7688777d601c16f689661ff8447056d76",
+    "scripts": {}
+  },
+  "pstack/principle-subtract-before-you-add": {
+    "name": "principle-subtract-before-you-add",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-subtract-before-you-add",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "b96b47466dbd7aea7174b18eabf4f223c802403eb62369675197b9b4185ee22c",
+    "content": "b96b47466dbd7aea7174b18eabf4f223c802403eb62369675197b9b4185ee22c",
+    "scripts": {}
+  },
+  "pstack/principle-test-behavior-not-implementation": {
+    "name": "principle-test-behavior-not-implementation",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-test-behavior-not-implementation",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "f2b74afe34233a2a209fb8cf444da9956b1e4a075647b41e9b1c2d9cabfe6dbd",
+    "content": "f2b74afe34233a2a209fb8cf444da9956b1e4a075647b41e9b1c2d9cabfe6dbd",
+    "scripts": {}
+  },
+  "pstack/principle-type-system-discipline": {
+    "name": "principle-type-system-discipline",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/principle-type-system-discipline",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "aea744664cf271038bea47c411021787019c874e2c1e5c0195dc6065477a35a1",
+    "content": "aea744664cf271038bea47c411021787019c874e2c1e5c0195dc6065477a35a1",
+    "scripts": {}
+  },
+  "pstack/recall": {
+    "name": "recall",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/recall",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "89e57c602a08629a078539ca3fcb36ab87244ac4391710b710e60a19004ded34",
+    "content": "f922003f032b6261bcbfd03f915554602946da1a842b14a916b1711382194514",
+    "scripts": {}
+  },
+  "pstack/reflect": {
+    "name": "reflect",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/reflect",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "ac82985a6d2340f9ee51bcc931a13b83f710a4a99e1ed9032c140878fdaae53f",
+    "content": "03e7bd0dc4d96b75d370478378aa4e7a963883e0e4e655497e3a5a5c7b28f8d2",
+    "scripts": {}
+  },
   "pstack/reframe": {
     "name": "reframe",
     "repository": "cursor/plugins",
@@ -35,6 +483,15 @@
     "content": "c3c746f5e88963345ba16ec53847040763fedbde313910e4b0a12bce602f9966",
     "scripts": {}
   },
+  "pstack/setup-pstack": {
+    "name": "setup-pstack",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/setup-pstack",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "ff968e9dc63af6952b3d421414b541f95e9257e9d2904cf9b1c1a34c9a922cc6",
+    "content": "83c9d45d6cc4596e9d5f5482bad78648ed88e2d3ba13f76d5b10cd37d08ca57a",
+    "scripts": {}
+  },
   "pstack/sharpen": {
     "name": "sharpen",
     "repository": "cursor/plugins",
@@ -42,6 +499,183 @@
     "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
     "upstream": "fcab0e2bbf11995a4a22fbe00a04b64990b72c0c438952250dcf185645b70490",
     "content": "fcab0e2bbf11995a4a22fbe00a04b64990b72c0c438952250dcf185645b70490",
+    "scripts": {}
+  },
+  "pstack/show-me-your-work": {
+    "name": "show-me-your-work",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/show-me-your-work",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "840a2be3dc4307728c5c266464b1a35287d7799776cc0950bf9c2ed13dacbd04",
+    "content": "1c3b86e1e085f88641348e290e0a326a83d1ea530cc7a50f550c450ffc190f76",
+    "scripts": {
+      "scripts/log.sh": "a65a4bc5fb7cdeadbdb7b7ff1ca4682f4d9c42420942b2977cd17b46c4ac338e"
+    }
+  },
+  "pstack/statechart": {
+    "name": "statechart",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/statechart",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "0e7f44c02194b22fa8bd482bc85f576e21ff5741f75eda7c914b2d8c05e13589",
+    "content": "0e7f44c02194b22fa8bd482bc85f576e21ff5741f75eda7c914b2d8c05e13589",
+    "scripts": {
+      "scripts/backends/cfg.ts": "aea4d8766d214e7fa08f4881f1037319655e75eb56652e1b6d5d4f13a162e3e1",
+      "scripts/backends/mermaid.ts": "ce293d34ce3928d93329bd6d1a889d5722620008dae4339add79ef226c3f9b88",
+      "scripts/backends/plain-text.ts": "e2bedb855eb3806ec3fe7a7bfa49baa309fb4cf0da425b5fe1e0686268ce255a",
+      "scripts/backends/report.ts": "730b4048578ab0468e1581f16fec60b246e321161effb68e481efb373f0f2501",
+      "scripts/frontends/config.ts": "5eeab1e755f20a2c83b408c6503fdc9c6b10c971d8dedad3f912bd15f9763daf",
+      "scripts/frontends/dot.ts": "cd2e681ff58c759ddeaa17c2f3d4af1f0c3e71273566be555187b5d0e7767dac",
+      "scripts/frontends/marks.ts": "eb0120e61a4004a435c7b7c46916da9dc8b2fa8696ed0d3eb64dc953fed3ab11",
+      "scripts/frontends/messages.ts": "36bfc6fb3ffa86897661efb2aa67bd95b55a4da9a3e952831f6e0668826b4b92",
+      "scripts/frontends/spec.ts": "450cdfc8d0577a96818ca3697efebbbf70b530a4ba7e3eee03cf1ba8d3f1a0fd",
+      "scripts/frontends/trace.ts": "7d083cf89b81c41556fc3fd5f07019886e0f6783c632475e7181ac4b81887367",
+      "scripts/frontends/value.ts": "7c54be394b7a10f60591858a0f08fb1e8dc0941df1f38ede07fbe7719ff56da0",
+      "scripts/frontends/verdict.ts": "0d0a9d6b6d6da5a7c48851b86d9d041f22982404dda6288795a1715138d7008b",
+      "scripts/frontends/view.ts": "2c0af8939321c5aaed4b6ecac8ce6a98d0e6774d8bd15d4b02fe4f406b8c9620",
+      "scripts/ir.ts": "5602beca4e4ac08421cfa07e4da989f0e75439f1d136cc923226909e771dc7ff",
+      "scripts/janitor.ts": "defac41e4cbfca3044c5078c544a0667f857a610c500c5ec96cb3bfaeec7120b",
+      "scripts/kill.ts": "058df69d1184029e55d7e81b4fd37a6dc8557c9208979fb7032482d5ab0db448",
+      "scripts/lean/Extract.lean": "61facbc8670af16694ce8ebdf46d1952f2cc17ccb21fcbdda7bb913f638a973e",
+      "scripts/lean/backends/lemma-chart.ts": "c90c125007747336a47c49c5c07fdbb414fd77773d7f58f1d526fd92a05472e4",
+      "scripts/lean/backends/mermaid.ts": "d199fc34b2d7fe880ccccdfb19c2a27808d9cbbaf9300b5ae84034f369d70e7d",
+      "scripts/lean/backends/proof-chart.ts": "e6655614a47d6319579588899daa59ebb45806721e0d04504b26e12d276de9f3",
+      "scripts/lean/backends/report.ts": "794fc1df2b7321d6d8f3c3e3879f84b50c29fffbdc7018c91a611d7508fa05c2",
+      "scripts/lean/frontends/facts.ts": "cbeff21342242e5ed0f714e5c3c930ca3dcf40513bdf89bd1b0fa9f5eb505759",
+      "scripts/lean/frontends/view.ts": "deaaf238594b757b95ecf1632411b4b61bf6a34e78421535e839a9fe718e8260",
+      "scripts/lean/ir.ts": "98cd1b1ee803e6ff91610e630dd371330571664ae2053c64cf932b6dd84a0503",
+      "scripts/lean/passes/attribute.ts": "dbe3315db2d3dcb32998dbed0cfeec6bc5360b55dbc3e4fee4c5f12e079176ab",
+      "scripts/lean/passes/blocks.ts": "109a3e45ee6f27f986e55ac327a47939615c67b55f8ee4ff9ab7850b58ebfe99",
+      "scripts/lean/passes/budget.ts": "49869391e08720abb1e75e5dc8ebf1fe83ed83f80d8810d8b6628d10f27cfae9",
+      "scripts/lean/passes/check.ts": "89cae883e2e5592abfff145ad1286c12953d7a5476eb68da747c7fc4d7fc0ace",
+      "scripts/lean/passes/contract.ts": "f5ff285e501409e3e7f9b2e36d6ff275e2e2bc2b9f856a9367adf684e0c27911",
+      "scripts/lean/passes/fold.ts": "02ad1e9839a7b8cd531311ff4354a63b47537682d9ab142aa010bcc4579ca907",
+      "scripts/lean/passes/inline.ts": "bbf380d3d6808c8cb728c4f42cfbd8418514903f656916d8ad7a2f01d53d6ba0",
+      "scripts/lean/passes/mark.ts": "4516f74b77b0881d1c835daa1d963d8524d270e38c00da0741479d9b0e991a45",
+      "scripts/lean/passes/reduce.ts": "ad0c7405e9362ddc32d609fcefbc290270046bcf693f022ab9e419221de16151",
+      "scripts/lean/passes/trust.ts": "ca1796c6b94d6ab25025d0b27ea4944973ec24ad4a594fb80a20e507097d848c",
+      "scripts/lean/passes/view-lemmas.ts": "c119f8fcc76dfcf8e0fae348abd44772dd37fdbab710d86725b6eec9a49310f8",
+      "scripts/lean/pipeline.ts": "d52436adf46a06c01d14e587a5ef1b2067647927415f82726fb4e6ad44791a2e",
+      "scripts/lean/run.ts": "ae42db5267daf109f64c73908bcec379908582862091a34273324303cf148257",
+      "scripts/lean/toolchain.ts": "765eb8738cd597b8b07618d121677e96729ccfdb7b9b8e182f0caacfc9add65d",
+      "scripts/package.json": "2c36842f391275b0f343a38947560adee155fab4a744eacef1e595e9f07c4e3d",
+      "scripts/passes/annotate.ts": "dc8eeee09c3a9a0c060f32fb1d554e01bd80e5265751cdeb041ef3e19561b92a",
+      "scripts/passes/label.ts": "b5ef402369c5e7846be1fd39165e95cbfe715fc36eb9331a0401b26523c539c9",
+      "scripts/passes/lift.ts": "8977dddc6c93bb2e3914d5b50760eb66876107ba51e2b8cf9e18611b4c40c89c",
+      "scripts/passes/loop-check.ts": "07d459385849aa35834040bf34e279c39baba68244ec9da17c57703a6ee8e2d4",
+      "scripts/passes/paths.ts": "9af1066b007ef86cb05c5e278eef09f090f1e46eb91d356e5146edbd4fee4ec7",
+      "scripts/passes/reach.ts": "b52b38f926814937b733221b40bd31075a69a2fb91ecbce2164752a8684bc5d6",
+      "scripts/passes/region-check.ts": "8a6e0618740a14bb7048f6563b4324958177f4685d4d6d90364cc6245b1498b4",
+      "scripts/passes/regions.ts": "d740ebfdbb5ec7b4984412a635a596b43af7a77b8bcb49a1463c8afa75299f72",
+      "scripts/pipeline.ts": "8aa8d9295ab6762f7f2ffae91a0aee98b1a1314747c875edba4598fdab8ed543",
+      "scripts/run.ts": "fb6ec4a1835a15e6e72df28bb932b8df5a4c04c5de6f9c270fd63ff5cd148dc7",
+      "scripts/statechart": "aeffb7077850fd4c225e3d18049ca6ed7b988cf48e88cd8463526a7feaa74d13",
+      "scripts/statechart.ts": "52c00116bfb1a956882f00923c14c88c560a0fb6989953da746447cae25649a6",
+      "scripts/test/ConfigOracle.java": "4f3367314f0fc34e39777d40dd31f96451985b77834fd0e925716aa3b169a021",
+      "scripts/test/chart.test.ts": "e5c4bb0dcb9bcb570066d427ee768b2eb01aea87aa3bd9136c8e92459f513ae4",
+      "scripts/test/cli.test.ts": "7201a0eece44078a27f85880e2118c69bbfa072fbb9770af1db64442f03970a7",
+      "scripts/test/config-fuzz.test.ts": "a258744d47529418d32de0fd47aa2d013298581b73064f7ba4d628e4d5471321",
+      "scripts/test/corpus/CounterView/view.mjs": "5f6114fd8ca165604456048f2d7e2c29f667eb4537076647aaf3bb856f1c826e",
+      "scripts/test/corpus/Login/view.mjs": "f59cef65025cb9aacade3fa5027c5cba15a44cabbfe64084f6dedcb173cf93e7",
+      "scripts/test/corpus/LoginGuarded/view.mjs": "9a45c5718c3eb1171b0a2271e79612e6af833038f13ab8e16b37f15947d53cca",
+      "scripts/test/corpus/LoginParallel/view.mjs": "9a45c5718c3eb1171b0a2271e79612e6af833038f13ab8e16b37f15947d53cca",
+      "scripts/test/corpus/MediaPlayer/view.mjs": "019383f6b4f753b5721485f3cff9b3762e046f4cea134f26a709e9ce4c43dde9",
+      "scripts/test/corpus/MediaPlayerFixed/view.mjs": "019383f6b4f753b5721485f3cff9b3762e046f4cea134f26a709e9ce4c43dde9",
+      "scripts/test/corpus/MediaPlayerProps/view.mjs": "019383f6b4f753b5721485f3cff9b3762e046f4cea134f26a709e9ce4c43dde9",
+      "scripts/test/corpus/TwoPhase/view.mjs": "25bc78b0ee8c7ab24ed1f0dbe78ed60adce0f086579c03bf8c97d02c448c7f26",
+      "scripts/test/corpus/TwoPhaseFixed/view.mjs": "25bc78b0ee8c7ab24ed1f0dbe78ed60adce0f086579c03bf8c97d02c448c7f26",
+      "scripts/test/corpus.test.ts": "b280d27ca7c33bb9a8df2fbbd6d59c5b8c41e3ceaad0c7c73fba4ce9af85824b",
+      "scripts/test/differential.test.ts": "d4d64a7d17b4630616e797f1b184848c2a8b7712777d9982cafee81dc6046a9f",
+      "scripts/test/drawn.ts": "369ac67009b9ddfa19e080b9f99e2eeb59fc3616c2b374a92b5b1e653df55919",
+      "scripts/test/java.ts": "4fef906fe1dcfdb98dafbd3ecdae1e82589908529ffc11b6bbdcfb8aef505932",
+      "scripts/test/labels.ts": "12c8403517b423ea7af0ed5c5d788ff872f9ba127ca11555ae128076a27a83ca",
+      "scripts/test/lean-attribute.test.ts": "1d47b3c4e09f66a98548466b91dfda90540b278d65ed2563943e6fef0969b74c",
+      "scripts/test/lean-cli.test.ts": "e5b12c3cbb50cf60f8dc2cc90060d3623922ee39b0599062d63443228391b067",
+      "scripts/test/lean-corpus/BranchFold/BranchFold.lean": "f75965305bf0eae6b2cf25bce77a2cf56a8b2f795a867f051bcdb189ccdb5703",
+      "scripts/test/lean-corpus/Clean/Clean.lean": "53aae0d03209c54a3d221cb237061f10a0471db462c08714cad9b24039925086",
+      "scripts/test/lean-corpus/CustomAxiom/CustomAxiom.lean": "dadaea4efce31360a86c6b286bbb93056699441441849549ff9d58c1aeb8858b",
+      "scripts/test/lean-corpus/EquationArms/EquationArms.lean": "269f41e897aead427f85a963b51d745c660ac2a9820233d60fd2151f563a4919",
+      "scripts/test/lean-corpus/ErrorTactic/ErrorTactic.lean": "d61491532c67098e4034a3c617c6595d0866a61ddd3a6e358ac61eab2170393c",
+      "scripts/test/lean-corpus/InlineSubproof/InlineSubproof.lean": "f6ea3ac328fc2878a9a9d5faf06ece1efde91cf4f80104d99df6974002e96c59",
+      "scripts/test/lean-corpus/Mutual/Mutual.lean": "1af31b0a53e7ac75b8cf363cf27ad18818c1ce4e870bd76a1ee2cfe71f01ee2e",
+      "scripts/test/lean-corpus/NativeDecide/NativeDecide.lean": "54f4b7144282b9a07cd2d789a07b2d3d73219460a03010c5bfbb4920a599665c",
+      "scripts/test/lean-corpus/TermMode/TermMode.lean": "755cd2fba4d7c25fba68e83b75273cc84207c11302bb0016b8696adf20163164",
+      "scripts/test/lean-corpus/WithSorry/WithSorry.lean": "badd9631cbeb1444946630c24f55b10427714e7c3068a3714001982d3b9ca499",
+      "scripts/test/lean-deps.test.ts": "9cd77c18d07ef598642835e45542ade78988b206ecdad5520ffda0bc8e78527f",
+      "scripts/test/lean-live.test.ts": "22dbeea6bbfb9c1c14e077d6c41af0e978ac61526157725472fb037c304b0121",
+      "scripts/test/lean-render.test.ts": "7dc81448fcf93cd6d73b65158813f7e964cd0ddb54faa684572ffd6dfe0a8576",
+      "scripts/test/lean-steps.test.ts": "0b69522214bef8a7fc7c40f3db13d8e3764498d0aef2ce85ae11056f29766497",
+      "scripts/test/lean-view.test.ts": "a61ac178d51a68ba70cd1d81e7a8c09416f539c04767df6759037b2d72594443",
+      "scripts/test/messages.test.ts": "70dc23d0a9c76e9949f052c8f426d35463a1416aca2457d09de544654d0f5721",
+      "scripts/test/pipeline.test.ts": "e2f6bc9809abad6036bf9993ab423150e04a4f6e57d0c9d02bddc6099a316803",
+      "scripts/test/plain-tlc.test.ts": "f6b042300e66840809e26ba8fef0c7e2bc8bb6b59f3b910ea65dea176e97bf1c",
+      "scripts/test/render.test.ts": "717d36625f0ed5edb5086b9bf1993b79801700f9889b58aa7faa38e3fa0d50a2",
+      "scripts/test/tlc-out.test.ts": "8a87d6cf32e7225aa0c8031e61b8a2912d8fbb3847a7ec2cd76e26c14e931478",
+      "scripts/test/tlc.ts": "73f5cf9dca5ca55aa65d5b342405e31f6eff858ed2bc2124c3e3fbb328259cca",
+      "scripts/worker.ts": "9a2ef071a41d68a93d67b4723558307d09bfbf9ff7c17591d5d797710a589f58"
+    }
+  },
+  "pstack/swarm": {
+    "name": "swarm",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/swarm",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "c6f23725518c4f7e3c425ba10122b2081886c74f98e471df8bbd3ea782b8027e",
+    "content": "832f0a7c1d87d6e23738410563c87a7ded3cb0e42ed5baebc7f4648ddeb57a8c",
+    "scripts": {}
+  },
+  "pstack/tdd": {
+    "name": "tdd",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/tdd",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "cbb582a59b9c92220fb5b9df400db6cd1631e574dd715b85a188e092c5aa6362",
+    "content": "cbb582a59b9c92220fb5b9df400db6cd1631e574dd715b85a188e092c5aa6362",
+    "scripts": {}
+  },
+  "pstack/teach": {
+    "name": "teach",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/teach",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "f9fbb779562cc3ffad0d1e05e5d9db6fbaae53432c008b51443bc41a615f80a2",
+    "content": "f9fbb779562cc3ffad0d1e05e5d9db6fbaae53432c008b51443bc41a615f80a2",
+    "scripts": {}
+  },
+  "pstack/technical-writing": {
+    "name": "technical-writing",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/technical-writing",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "2bfe03ea1aebfb68e54e8741c4fb7ba4c87e560bcc61622046adda29e048643e",
+    "content": "2bfe03ea1aebfb68e54e8741c4fb7ba4c87e560bcc61622046adda29e048643e",
+    "scripts": {}
+  },
+  "pstack/typescript-best-practices": {
+    "name": "typescript-best-practices",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/typescript-best-practices",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "de9d4603093d36e2be9873747662616558be40a923b6be0134c56edd2b100e88",
+    "content": "de9d4603093d36e2be9873747662616558be40a923b6be0134c56edd2b100e88",
+    "scripts": {}
+  },
+  "pstack/unslop": {
+    "name": "unslop",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/unslop",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "abf55fba3af50f603cafb0511901c3967855b0c57c2605a876e4bfb82c115c69",
+    "content": "abf55fba3af50f603cafb0511901c3967855b0c57c2605a876e4bfb82c115c69",
+    "scripts": {}
+  },
+  "pstack/why": {
+    "name": "why",
+    "repository": "cursor/plugins",
+    "path": "pstack/skills/why",
+    "revision": "3f7f415a493a0d5d42c8a178469f0146e8e7f6a1",
+    "upstream": "74770b2d1e845a30ff4b3c15edd76fb78d4dc02cf9e23827e3f379dc11b2b7dc",
+    "content": "74770b2d1e845a30ff4b3c15edd76fb78d4dc02cf9e23827e3f379dc11b2b7dc",
     "scripts": {}
   }
 }

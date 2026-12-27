@@ -47,7 +47,7 @@ function publish() {
     return;
   }
   const cwd = process.cwd();
-  git(cwd, 'add', '-A', '--', 'skills', 'licenses', 'shelf.lock.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json');
+  git(cwd, 'add', '-A', '--', 'skills', 'licenses', ':(glob)upstream/**', 'shelf.lock.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json');
   if (!git(cwd, 'diff', '--cached', '--name-only')) return;
   const tree = git(cwd, 'write-tree');
   const branch = 'automation/skill-updates';

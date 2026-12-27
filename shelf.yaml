@@ -2,12 +2,12 @@ sources:
   pstack:
     repository: cursor/plugins
     path: pstack/skills
-    include:
-      - reframe
-      - sharpen
+    mode: all
+    exclude: []
   matt:
     repository: mattpocock/skills
     path: skills
+    mode: select
     include:
       - grilling
       - to-spec

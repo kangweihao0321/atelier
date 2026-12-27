@@ -2,7 +2,24 @@
 
 挑选自己常用的技能，审核上游变化，让同一台电脑上的智能体共用一个稳定版本。支持 macOS、Windows 和 Linux。
 
-首批收录 **grilling、to-spec、setup-matt-pocock-skills、reframe、sharpen**。内容来自 [Matt Pocock Skills](https://github.com/mattpocock/skills/tree/main/skills) 和 [Cursor pstack](https://github.com/cursor/plugins/tree/main/pstack)。完整需求见 [SPEC.md](SPEC.md)。
+第一阶段收录 [Cursor pstack](https://github.com/cursor/plugins/tree/main/pstack) 0.15.51 的 **60 个技能** 和 [Matt Pocock](https://github.com/mattpocock/skills/tree/main/skills) 的 **grilling、to-spec、setup-matt-pocock-skills**。完整需求见 [SPEC.md](SPEC.md)。
+
+## 第一次试用
+
+已有五项共享版时，运行 `skill-shelf update --dry-run` 核对入口，再运行 `skill-shelf update`，打开新会话。原有迁移备份保持不变。升级前版本为 [defa407](https://github.com/kangweihao0321/skill-shelf/commit/defa4077719ac972d2dd9ebd03fa126c78598bda)。
+
+1. 先试 `in-your-own-words`，请它复述一个你想解决的问题。Codex 用 `$in-your-own-words`，Claude Code 或 Antigravity 可在命令菜单找 `/in-your-own-words`。
+2. 再用 `poteto-help` 问“怎样看懂一个陌生项目？只解释，不执行”。配套的 [pstack 指南](upstream/pstack/docs/guide/README.md) 随正式版提供。
+3. 需要完整工作流时明确调用 `poteto-mode`，先从只读调查开始。默认沿用客户端可用的模型。如需自行配置，单独调用 `setup-pstack` 并审阅拟写入的规则。
+4. 用 Matt 的 `grilling` 逐题讨论，再用 `to-spec` 整理规格。
+
+## 整包内容与限制
+
+- 63 个共享技能只放在 [skills](skills/)。[upstream/pstack](upstream/pstack/) 保留其余上游文件，包含两个角色原文和 Benny 的三个专用技能。Benny 不出现在全局技能目录，也不启用自动化。上游 README 和指南中指向 `skills/` 的链接请从仓库根目录查找。
+- [客户端适配说明](adapters/pstack.md) 由本仓库维护。同步时给涉及客户端工具的入口加入适配说明链接，并调整帮助页的配套路径。`shelf.lock.json` 分别记录上游原始内容和发布内容的摘要，`upstream/pstack.lock.json` 记录配套内容。
+- 共享安装接入 [Codex 角色](https://developers.openai.com/codex/subagents/)、[Claude Code 角色](https://code.claude.com/docs/en/sub-agents)和 [Antigravity 角色](https://antigravity.google/docs/subagents/)。两个角色为 `poteto-agent` 和 `comment-sicko`。文件入口分别位于 `~/.codex/agents`、`~/.claude/agents` 和 `~/.gemini/config/agents`。已有同名文件会保留并提示。Windows 的角色文件用同卷硬链接，技能目录仍用软链接或目录联接。
+- 客户端的模型、并发、历史访问和工具支持不同。不具备独立复核能力时须说明限制。Cursor 的云端自动化、Bugbot 和云代理不会由本项目提供。部分技能只能手动调用，菜单数量也可能受客户端限制。
+- 本版审核了三组脚本。安装、同步和测试不运行它们。调用 `poteto-mode` 的辅助工具可能读取工作树、PR 和会话，用 Bun 下载依赖。`show-me-your-work` 可向指定路径写入日志。`statechart` 可运行模型和脚本、写入缓存、下载验证工具。确认执行前先检查输入、路径和网络需求。有依赖安装需求时，在正式目录之外使用隔离的脚本工作副本，避免本机更新被生成的文件阻止。
 
 ## 选一种安装方式
 
@@ -93,7 +110,9 @@ skill-shelf select
 
 ### 方式二 · 编辑 [shelf.yaml](shelf.yaml)
 
-在对应来源的 `include` 中加入或移除原名。例如在 `matt` 的列表里新增一行 `- tdd`。清空列表用 `include: []`。手写清单和选择器共用来源、选择和依赖检查。
+`mode: all` 读取 [catalog.json](catalog.json) 里该来源已审核的名称，从中减去 `exclude`。要移除 pstack 某一项，在 `exclude` 里写它的原名，或用 `skill-shelf remove pstack/ketchup-video`。选择器和 `add` 也能显式接受新候选。只发现新项目时不会自动收录。
+
+`mode: select` 在对应来源的 `include` 中加入或移除原名。例如在 `matt` 的列表里新增一行 `- tdd`。清空列表用 `include: []`。手写清单和选择器共用来源、选择和依赖检查。
 
 ```sh
 skill-shelf sync --dry-run
@@ -115,7 +134,7 @@ git diff
 
 - 缺少已知必需依赖时，将相关技能一起选中。依赖识别结合已知规则和相对引用，无法穷尽自然语言里的调用关系。请检查预览和 Git 差异，特别是跨技能调用和改名。
 - 发现脚本时先展示用途和相关文件。`--yes` 只接受一般变更，已单独核对本次脚本后才使用 `--approve-scripts`。同步工具不运行所选脚本。文档同样可能要求智能体执行命令。
-- 完整 pstack 的部分技能依赖专属子代理和外部工作流，无法独立收录的项目会说明原因。
+- pstack 的整包模式包含配套文件。切换为精选模式时，依赖整包的四项会阻止同步，避免只剩下缺少配套的入口。
 - 自己的技能放到 `skills/<独立名称>/SKILL.md`，名称与目录保持一致，避免与任何已选来源同名。同步保留这些目录。单独发布个人技能时也要更新两份插件清单中的版本。只提交愿意公开的文件。
 
 ## GitHub 审核

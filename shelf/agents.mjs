@@ -6,6 +6,7 @@ export function discoverAgents(home, isolated = false) {
   const shared = join(home, '.agents', 'skills');
   const roots = new Set([shared]);
   const legacy = new Set();
+  const roles = [];
   const env = isolated ? {} : process.env;
   const codex = env.CODEX_HOME || join(home, '.codex');
   const claude = env.CLAUDE_CONFIG_DIR || join(home, '.claude');
@@ -22,9 +23,13 @@ export function discoverAgents(home, isolated = false) {
     roots.add(target);
     return true;
   }
-  detect('Codex', 'codex', [codex]);
+  if (detect('Codex', 'codex', [codex])) {
+    roles.push({ directory: join(codex, 'agents'), format: 'toml' });
+  }
   legacy.add(join(codex, 'skills'));
-  detect('Claude Code 兼容入口', 'claude', [claude, ...app('Claude')], join(claude, 'skills'));
+  if (detect('Claude Code 兼容入口', 'claude', [claude, ...app('Claude')], join(claude, 'skills'))) {
+    roles.push({ directory: join(claude, 'agents'), format: 'md' });
+  }
   detect('Cursor', 'cursor-agent', ['.cursor', ...app('Cursor')]);
   detect('Gemini CLI', 'gemini', ['.gemini/settings.json']);
   detect('OpenCode', 'opencode', ['.config/opencode']);
@@ -34,7 +39,9 @@ export function discoverAgents(home, isolated = false) {
   detect('Amp', 'amp', ['.config/amp']);
   detect('Pi', 'pi', ['.pi/agent']);
   detect('Windsurf', 'windsurf', ['.codeium/windsurf'], join(home, '.codeium/windsurf/skills'));
-  detect('Antigravity App / CLI', 'agy', ['.gemini/antigravity-cli', '.gemini/config']);
+  if (detect('Antigravity App / CLI', 'agy', ['.gemini/antigravity-cli', '.gemini/config'])) {
+    roles.push({ directory: join(home, '.gemini/config/agents'), format: 'md' });
+  }
   const modern = join(home, '.gemini/config/skills');
   const old = join(home, '.gemini/antigravity/skills');
   const preferred = exists(join(home, '.gemini/config/.migrated')) || !exists(dirname(old)) ? modern : old;
@@ -51,5 +58,5 @@ export function discoverAgents(home, isolated = false) {
   if (exists(toml) && /\[plugins\.["']skill-shelf@skill-shelf["']\][^\[]*enabled\s*=\s*true/.test(read(toml))) plugins.push('Codex');
   const preferences = join(claude, 'settings.json');
   if (exists(preferences) && /"skill-shelf@skill-shelf"\s*:\s*true/.test(read(preferences))) plugins.push('Claude Code');
-  return { roots: [...roots], legacy: [...legacy], detected, plugins };
+  return { roots: [...roots], legacy: [...legacy], detected, plugins, roles };
 }

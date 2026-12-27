@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ask, check, digest, encode, exists, fingerprint, json, mkdir, read, remove, replaceAll, validName, write } from './common.mjs';
-import { config, details, withCatalog } from './catalog.mjs';
+import { ask, check, encode, exists, fingerprint, json, mkdir, read, remove, replaceAll, validName, write } from './common.mjs';
+import { config, details, recordSelection, withCatalog } from './catalog.mjs';
+import { adaptEntry, scriptHashes, stageBundle } from './pstack.mjs';
 import { matches, select } from './select.mjs';
 
 export const lockFile = 'shelf.lock.json';
@@ -40,6 +41,7 @@ function copySkill(item, target, names, notes) {
     mkdir(dirname(destination));
     fs.copyFileSync(join(item.folder, relative), destination, fs.constants.COPYFILE_EXCL);
   }
+  if (item.bundled) adaptEntry(item, target);
   const aliases = [...names].filter(([id, alias]) =>
     id.startsWith(item.source + '/') && id !== item.source + '/' + alias);
   if (!aliases.length) return;
@@ -94,6 +96,8 @@ function preview(root, staging, settings, selected, catalog, origins) {
   const notes = new Set();
   const risks = [];
   const paths = new Set();
+  const origin = settings.bundled ? origins.find(item => item.source === 'pstack') : null;
+  stageBundle({ root, staging, origin, paths, actions, risks });
   for (const [id, old] of Object.entries(previous)) {
     if (!selected.has(id)) {
       actions.push(`− 移除 ${id}（${old.name}）`);
@@ -108,7 +112,7 @@ function preview(root, staging, settings, selected, catalog, origins) {
     copySkill(item, target, names, notes);
     const content = fingerprint(target);
     const upstream = fingerprint(item.folder);
-    const scripts = Object.fromEntries(item.scripts.map(file => [file, digest(fs.readFileSync(join(item.folder, file)))]));
+    const scripts = scriptHashes(item.folder, item.scripts);
     const changed = !old || old.content !== content || old.upstream !== upstream ||
       old.path !== path || old.repository !== repository || old.name !== name || encode(scripts) !== encode(old.scripts);
     if (!changed) {
@@ -121,9 +125,13 @@ function preview(root, staging, settings, selected, catalog, origins) {
     const change = !old ? '+ 新增' : old.name === name ? '↑ 更新' : '↔ 改名 ' + old.name + ' →';
     actions.push(`${change} ${name} · ${id} ${old ? old.revision.slice(0, 9) + ' → ' : ''}${revision.slice(0, 9)}`);
     if (old && old.path !== path) notes.add(`上游路径变化 ${old.path} → ${path}`);
-    for (const dep of [...item.dependencies, ...item.optional]) notes.add(`${id} 依赖 ${dep}`);
-    if (item.scripts.length && (!old || encode(scripts) !== encode(old.scripts))) {
-      risks.push(`⚠ ${id} · ${item.risk}\n${item.scripts.join('、')}`);
+    for (const dep of item.dependencies) notes.add(`${id} 依赖 ${dep}`);
+    for (const dep of item.optional) {
+      if (!selected.has(dep)) notes.add(`${id} 可选引用 ${dep}`);
+    }
+    const changedScripts = item.scripts.filter(path => scripts[path] !== old?.scripts[path]);
+    if (changedScripts.length) {
+      risks.push(`⚠ ${id} · ${item.risk}\n${changedScripts.join('、')}`);
     }
   }
   for (const origin of origins) {
@@ -147,14 +155,15 @@ function preview(root, staging, settings, selected, catalog, origins) {
       }
     }
   }
-  for (const source of Object.keys(settings.sources)) {
-    const include = [...selected].filter(id => id.startsWith(source + '/')).map(id => id.split('/')[1]);
-    if (encode(include) !== encode(settings.sources[source].include)) {
-      settings.document.setIn(['sources', source, 'include'], include);
-      paths.add('shelf.yaml');
-    }
+  const { yaml, catalog: baseline } = recordSelection(settings, selected);
+  if (yaml) {
+    paths.add('shelf.yaml');
+    write(join(staging, 'shelf.yaml'), yaml);
   }
-  if (paths.has('shelf.yaml')) write(join(staging, 'shelf.yaml'), String(settings.document));
+  if (baseline) {
+    paths.add('catalog.json');
+    write(join(staging, 'catalog.json'), encode(baseline));
+  }
   console.log([...actions, ...notes, ...risks].join('\n') || '没有内容变化');
   checkDependencies(items, selected);
   return { paths, risks };
@@ -166,7 +175,9 @@ async function synchronize(root, settings, selected, catalog, origins, options) 
     const { paths, risks } = preview(root, staging, settings, selected, catalog, origins);
     if (options.dryRun || !paths.size) return;
     if (risks.length && !options.approveScripts) {
-      check(await ask('已核对以上脚本，允许收录这些变更吗？'), '脚本等待明确确认，未写入。');
+      for (const risk of risks) {
+        check(await ask(risk.split('\n')[0] + ' 已核对并允许收录此项吗？'), '脚本等待明确确认，未写入。');
+      }
     }
     if (!options.yes && !await ask('确认将以上变更写入开发仓库吗？')) {
       console.log('已取消，未写入');

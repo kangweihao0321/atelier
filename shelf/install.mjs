@@ -29,6 +29,26 @@ function linked(path, target) {
   return linkTarget(path) === resolve(target);
 }
 
+// Windows can link regular files without developer-mode symlink privileges.
+// A hard link must be replaced on every release switch, before retiring the old tree.
+function owned(link) {
+  if (linked(link.path, link.target)) return true;
+  if (!windows || !link.role) return false;
+  const file = fs.lstatSync(link.path, { throwIfNoEntry: false, bigint: true });
+  const target = fs.lstatSync(link.target, { throwIfNoEntry: false, bigint: true });
+  return file?.isFile() && target?.isFile() && file.dev === target.dev && file.ino === target.ino;
+}
+
+function validLink(link) {
+  return owned(link) && (link.role ? exists(link.target) : exists(join(link.path, 'SKILL.md')));
+}
+
+function connect(link) {
+  if (!link.role) return directoryLink(link.target, link.path);
+  if (windows) return fs.linkSync(link.target, link.path);
+  fs.symlinkSync(link.target, link.path, 'file');
+}
+
 export function directoryLink(target, path, platform = process.platform, symlink = fs.symlinkSync) {
   try {
     symlink(target, path, 'dir');
@@ -52,6 +72,11 @@ function skillNames(root) {
   for (const item of Object.values(json(join(root, 'shelf.lock.json'), {}))) {
     check(names.includes(item.name) && fingerprint(join(skills, item.name)) === item.content,
       '技能内容与记录不一致 ' + item.name);
+  }
+  const bundle = json(join(root, 'upstream/pstack.lock.json'));
+  if (bundle) {
+    check(fingerprint(join(root, 'upstream/pstack')) === bundle.content, 'pstack 配套文件校验失败');
+    check(exists(join(root, 'adapters/pstack.md')), '缺少客户端适配说明');
   }
   return names;
 }
@@ -81,7 +106,7 @@ function planInstall(layout, release) {
   const moves = [];
   const links = [];
   const conflicts = [];
-  const active = new Map(state.links.map(link => [link.path, link.target]));
+  const active = new Map(state.links.map(link => [link.path, link]));
   for (const name of skillNames(release)) {
     const incoming = join(release, 'skills', name);
     const target = join(root, 'skills', name);
@@ -89,7 +114,7 @@ function planInstall(layout, release) {
     const blocked = [];
     for (const directory of new Set([...agents.roots, ...agents.legacy])) {
       const path = join(directory, name);
-      if (!exists(path) || (active.get(path) === target && linked(path, target))) continue;
+      if (!exists(path) || (active.get(path)?.target === target && linked(path, target))) continue;
       if (sameFolder(path, incoming)) migrate.push({ path, backup: join(stateDir, 'backups', randomUUID(), name) });
       else blocked.push(path);
     }
@@ -100,6 +125,27 @@ function planInstall(layout, release) {
     moves.push(...migrate);
     for (const directory of agents.roots) links.push({ path: join(directory, name), target });
   }
+  if (exists(join(release, 'upstream/pstack.lock.json'))) {
+    const records = json(join(release, 'shelf.lock.json'));
+    const roles = { 'poteto-agent': 'poteto-mode', 'comment-sicko': 'no-comments' };
+    for (const [name, skill] of Object.entries(roles)) {
+      const item = records['pstack/' + skill];
+      if (!item || !links.some(link => link.target === join(root, 'skills', item.name))) continue;
+      for (const { directory, format } of agents.roles) {
+        const file = name + '.' + format;
+        const source = join(format === 'toml' ? 'adapters/codex' : 'agents', file);
+        const target = join(root, source);
+        const path = join(directory, file);
+        check(fs.lstatSync(join(release, source)).isFile(), '缺少子代理适配 ' + source);
+        const previous = active.get(path);
+        if (exists(path) && !(previous?.role && previous.target === target && owned(previous))) {
+          conflicts.push('子代理入口已占用，保留原文件 ' + path);
+          continue;
+        }
+        links.push({ path, target, role: true });
+      }
+    }
+  }
   return { moves, links, conflicts, backups: [...backups, ...moves] };
 }
 
@@ -109,9 +155,9 @@ function status(layout) {
   if (agents.plugins.length) console.log('发现原生插件 ' + agents.plugins.join('、'));
   if (!state.revision) return console.log('尚未安装共享版');
   console.log(`正式版 ${state.revision}  ${root}`);
-  const broken = state.links.filter(({ path, target }) => {
-    const ok = linked(path, target) && exists(join(path, 'SKILL.md'));
-    console.log(ok ? '正常' : '异常', path, '→', target);
+  const broken = state.links.filter(link => {
+    const ok = validLink(link);
+    console.log(ok ? '正常' : '异常', link.path, '→', link.target);
     return !ok;
   });
   for (const item of state.backups) console.log('备份', item.path, '→', item.backup);
@@ -170,16 +216,17 @@ function applyRelease(layout, plan, staging, revision, uninstall) {
       move(path, saved);
       discarded.push(saved);
     }
-    for (const { path, target } of state.links) {
-      if (!plan.links.some(item => item.path === path) && linked(path, target)) retire(path);
+    for (const link of state.links) {
+      const reuse = plan.links.some(item => item.path === link.path && item.target === link.target);
+      if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
     }
     for (const item of plan.moves) move(item.path, item.backup);
     if (exists(root)) move(root, retired);
     if (!uninstall) {
       move(staging, root);
-      for (const { path, target } of plan.links) {
-        if (!linked(path, target)) create(path, () => directoryLink(target, path));
-        check(exists(join(path, 'SKILL.md')), '无法通过链接读取 ' + path);
+      for (const link of plan.links) {
+        if (!linked(link.path, link.target)) create(link.path, () => connect(link));
+        check(validLink(link), '无法通过链接读取 ' + link.path);
       }
       if (!launcherOwned(layout)) {
         create(launcher, () => {

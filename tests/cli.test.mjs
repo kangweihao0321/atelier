@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
+import { config } from '../shelf/catalog.mjs';
 import { directoryLink } from '../shelf/install.mjs';
 import { newCandidates } from '../shelf/automation.mjs';
 import { read, write, json, exists, remove, git, fingerprint, mkdir, files } from '../shelf/common.mjs';
@@ -78,16 +79,20 @@ function fixture(t) {
 }
 
 test('spec and inventory agree with the two plugin manifests', () => {
-  const current = parse(read('shelf.yaml'));
+  const current = config(process.cwd());
   assert.ok(current.sources);
   const manifest = json('.codex-plugin/plugin.json');
   assert.deepEqual(manifest, json('.claude-plugin/plugin.json'));
   for (const path of ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json']) {
     assert.equal(json(path).plugins[0].name, manifest.name);
   }
-  for (const [id, record] of Object.entries(json('shelf.lock.json'))) {
-    const [repo, name] = id.split('/');
-    assert.ok(current.sources[repo].include.includes(name));
+  const records = json('shelf.lock.json');
+  assert.deepEqual(new Set(Object.keys(records)), current.selected);
+  if (current.bundled) {
+    assert.equal(fingerprint('upstream/pstack'), json('upstream/pstack.lock.json').content);
+    assert.ok(exists('adapters/pstack.md'));
+  }
+  for (const record of Object.values(records)) {
     assert.equal(fingerprint(join('skills', record.name)), record.content);
   }
   for (const file of fs.readdirSync('.github/workflows')) parse(read(join('.github/workflows', file)));
@@ -223,4 +228,73 @@ test('new candidates only, no duplicate reports on a second run', () => {
   const lines = newCandidates(inventory, ['a/known'], { 'a/selected': {} }, '');
   assert.equal(lines.length, 1);
   assert.deepEqual(newCandidates(inventory, ['a/known'], { 'a/selected': {} }, lines[0]), []);
+});
+
+test('all uses reviewed inventory, permits explicit additions and tracks exclusions', t => {
+  const { file, ok, fail, source, mirrors } = fixture(t);
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack = { repository: 'example/pstack', path: 'skills', mode: 'all', exclude: [] };
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  fail(/catalog.json/, 'sync', '-y');
+  write(file('catalog.json'), '["pstack/tdd"]');
+  write(join(source('pstack', 'later'), 'SKILL.md'), skill('later'));
+  commit(join(mirrors, 'pstack'));
+  ok('sync');
+  assert.ok(exists(file('skills/tdd')));
+  assert.ok(!exists(file('skills/later')));
+  ok('add', 'pstack/later');
+  assert.deepEqual(json(file('catalog.json')), ['pstack/later', 'pstack/tdd']);
+  ok('remove', 'pstack/tdd');
+  assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, ['tdd']);
+  assert.ok(!exists(file('skills/tdd')));
+  assert.match(ok('sync'), /没有内容变化/);
+  ok('add', 'pstack/tdd');
+  assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, []);
+});
+
+test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
+  const { file, home, mirrors, dev, ok, fail, release } = fixture(t);
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] };
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  const names = ['poteto-mode', 'poteto-help', 'setup-pstack', 'no-comments'];
+  write(file('catalog.json'), JSON.stringify(names.map(name => 'pstack/' + name)));
+  const repo = join(mirrors, 'pstack');
+  const pack = join(repo, 'pstack');
+  for (const name of names) write(join(pack, 'skills', name, 'SKILL.md'), skill(name, '../../README.md'));
+  for (const path of ['README.md', 'LICENSE', 'agents/poteto-agent.md', 'agents/comment-sicko.md',
+    'docs/guide/README.md', 'docs/harness/claude-code.md', 'automations/benny/README.md', 'assets/logo.png']) {
+    write(join(pack, path), 'fixture');
+  }
+  for (const path of ['plugin.json', '.cursor-plugin/plugin.json']) write(join(pack, path), '{"version":"1"}');
+  commit(repo);
+  for (const dir of ['adapters', 'agents']) copyFixture(dir, file(dir));
+  for (const dir of ['.codex', '.gemini/config', '.claude']) mkdir(join(home, dir));
+  const personal = join(home, '.claude/agents/comment-sicko.md');
+  write(personal, 'mine');
+  ok('sync');
+  assert.match(read(file('skills/poteto-help/SKILL.md')), /upstream\/pstack\/README.md/);
+  assert.ok(!exists(file('upstream/pstack/skills')));
+  commit(dev);
+  assert.match(ok('install'), /子代理入口已占用/);
+  const paths = ['.codex/agents/poteto-agent.toml', '.claude/agents/poteto-agent.md',
+    '.gemini/config/agents/poteto-agent.md'].map(path => join(home, path));
+  for (const path of paths) assert.match(read(path), /poteto-agent/);
+  write(join(pack, 'docs/helper.sh'), 'exit 1');
+  commit(repo);
+  fail(/明确确认/, 'sync', '-y');
+  assert.ok(!exists(file('upstream/pstack/docs/helper.sh')));
+  ok('sync', '--approve-scripts');
+  commit(dev);
+  ok('update');
+  ok('update');
+  ok('status');
+  write(file('upstream/pstack/README.md'), 'changed');
+  fail(/本地改动/, 'sync', '--yes');
+  commit(dev);
+  fail(/校验失败/, 'update', '--yes');
+  assert.equal(read(join(release, 'upstream/pstack/README.md')), 'fixture');
+  ok('uninstall');
+  assert.equal(read(personal), 'mine');
+  for (const path of paths) assert.ok(!exists(path));
 });
