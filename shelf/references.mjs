@@ -58,10 +58,13 @@ function referenceKind(line, name, offset, source) {
 }
 
 function maskExamplesAndUrls(line) {
-  const invocation = /^[/$](?:[\w-]+:)?(?:[a-z0-9][a-z0-9_-]*(?=\s|$|[.,!?])|⟦未收录 )/;
-  const skill = /^(?:[\w-]+|⟦未收录 [\w-]+\/[\w-]+⟧|\.\.\/[\w-]+\/SKILL\.md)$/;
+  const invocation = /^[/$](?:[\w-]+:)?[a-z0-9][a-z0-9_-]*(?=\s|$|[.,!?])/;
+  const skill = /^(?:[\w-]+|\.\.\/[\w-]+\/SKILL\.md)$/;
   return line.replace(/https?:\/\/[^\s)]+|(`+)(.+?)\1/g, (span, quote, code) => {
-    if (quote && (invocation.test(code) || skill.test(code))) return span;
+    if (quote) {
+      const candidate = code.replace(/⟦未收录 [\w-]+\/([\w-]+)⟧/g, '$1');
+      if (invocation.test(candidate) || skill.test(candidate)) return span;
+    }
     return ' '.repeat(span.length);
   });
 }

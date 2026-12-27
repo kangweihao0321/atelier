@@ -12,6 +12,7 @@ const cli = resolve('bin/skill-shelf.mjs');
 const guide = [
   'Call /teach, $tdd, /skill-shelf:tdd, **tdd** or "teach".',
   'Use `tdd` skill. Use `teach` skill.',
+  'Read `../tdd/SKILL.md` and `/skill-shelf:teach`.',
   '[teach](../teach/SKILL.md) and [test](../tdd/SKILL.md)',
   'Do you teach tdd? See https://example.com/teach.'
 ].join('\n');
