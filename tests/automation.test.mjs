@@ -108,7 +108,8 @@ test('unchanged upstream stays quiet across unrelated main changes and a closed 
 test('withdrawal closes only the matching open automated review', t => {
   const { open, ok, head } = fixture(t);
   const pr = open();
-  assert.deepEqual(ok('base', [pr]).map(args => args.slice(0, 3)), [['pr', 'close', '12']]);
+  const actions = ok('base', [pr]);
+  assert.deepEqual(actions.filter(args => args[1] !== 'edit').map(args => args.slice(0, 3)), [['pr', 'close', '12']]);
   assert.deepEqual(ok('base', [{ ...pr, state: 'CLOSED' }]), []);
   assert.equal(head(), pr.headRefOid);
 });
@@ -126,4 +127,23 @@ test('a human commit survives both update and withdrawal even when the PR reflec
     assert.deepEqual(result.calls, []);
     assert.equal(head(), pr.headRefOid);
   }
+});
+
+test('a withdrawn change can be proposed again if it returns upstream', t => {
+  const { open, ok } = fixture(t);
+  const pr = open();
+  const edit = ok('base', [pr]).find(args => args[1] === 'edit');
+  if (edit) pr.body = edit[edit.indexOf('--body') + 1];
+  pr.state = 'CLOSED';
+  assert.deepEqual(ok('updated', [pr]).map(args => args.slice(0, 2)), [['pr', 'create']]);
+});
+
+test('a manually edited review body is protected before an update can replace the branch', t => {
+  const { open, head, run } = fixture(t);
+  const pr = open();
+  pr.body = 'A human added this note.\n' + pr.body;
+  const result = run('new release', [pr]);
+  assert.notEqual(result.status, 0);
+  assert.deepEqual(result.calls, []);
+  assert.equal(head(), pr.headRefOid);
 });
