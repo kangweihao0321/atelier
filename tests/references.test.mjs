@@ -116,3 +116,10 @@ test('a deleted required skill remains visible even when missing from the upstre
   const item = inspect({ ...mode, knownNames }, mode.folder);
   assert.ok(item.dependencies.includes('pstack/unslop'));
 });
+
+test('TypeScript best practices require the type system principle even when it is missing upstream', async () => {
+  const { checkDependencies } = await import('../shelf/references.mjs');
+  const item = inspect({ source: 'pstack', repo: process.cwd() }, 'skills/typescript-best-practices');
+  assert.throws(() => checkDependencies([item], new Set([item.id]), new Set()),
+    /typescript-best-practices.*缺少必需项.*pstack\/principle-type-system-discipline/);
+});
