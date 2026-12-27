@@ -259,8 +259,9 @@ test('all uses reviewed inventory, permits explicit additions and tracks exclusi
   assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, []);
 });
 
-test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
-  const { file, home, mirrors, dev, ok, fail, release, approval } = fixture(t);
+function bundleFixture(t) {
+  const context = fixture(t);
+  const { file, home, mirrors } = context;
   const settings = parse(read(file('shelf.yaml')));
   settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] };
   write(file('shelf.yaml'), JSON.stringify(settings));
@@ -277,6 +278,30 @@ test('bundle gates companion changes, verifies releases and manages only its own
   commit(repo);
   for (const dir of ['adapters', 'agents']) copyFixture(dir, file(dir));
   for (const dir of ['.codex', '.gemini/config', '.claude']) mkdir(join(home, dir));
+  return { ...context, pack, repo, names };
+}
+
+test('renamed mandatory calls still block offline removal and a full sync', t => {
+  const { file, mirrors, repo, pack, source, ok, fail } = bundleFixture(t);
+  write(join(pack, 'skills/poteto-mode/SKILL.md'), skill('poteto-mode', 'Use **unslop**.'));
+  write(join(pack, 'skills/unslop/SKILL.md'), skill('unslop'));
+  write(join(source('matt', 'unslop'), 'SKILL.md'), skill('unslop'));
+  commit(repo);
+  commit(join(mirrors, 'matt'));
+  ok('add', 'pstack/unslop', 'matt/unslop');
+  assert.match(read(file('skills/poteto-mode/SKILL.md')), /\*\*pstack-unslop\*\*/);
+  const before = read(file('shelf.lock.json'));
+  const missing = /poteto-mode 缺少必需项 pstack\/unslop/;
+  fail(missing, 'remove', 'pstack/unslop', '--yes');
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack.exclude = ['unslop'];
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  fail(missing, 'sync', '--yes');
+  assert.equal(read(file('shelf.lock.json')), before);
+});
+
+test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
+  const { file, home, repo, pack, dev, ok, fail, release, approval } = bundleFixture(t);
   const personal = join(home, '.claude/agents/comment-sicko.md');
   write(personal, 'mine');
   ok('sync');
