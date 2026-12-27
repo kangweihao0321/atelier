@@ -18,30 +18,39 @@ function referenceKind(line, name, offset, source) {
   return null;
 }
 
-export function dependencies(item, required, knownNames) {
-  const mandatory = new Set(required);
+export function dependencies(item, rules) {
+  const mandatory = new Set(rules.required);
+  const knownNames = item.knownNames ?? new Set();
   const optional = new Set();
   const locations = new Map();
   for (const path of item.paths.filter(path => path.endsWith('.md'))) {
     const lines = read(join(item.folder, path)).split('\n');
     for (const [index, line] of lines.entries()) {
+      if (rules.titlePrefix && path === 'SKILL.md') {
+        const title = line.match(/^- \*\*([^*]+)\.\*\*/)?.[1];
+        if (title) {
+          const name = rules.titlePrefix + title.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ +/g, '-');
+          if (knownNames.has(name)) {
+            optional.add(name);
+            locations.set(name, path + '#' + (index + 1));
+          }
+        }
+      }
       for (const match of line.matchAll(word)) {
         const name = match[0];
         if (name === item.name) continue;
+        const required = rules.requiredIfReferenced?.includes(name);
         const kind = referenceKind(line, name, match.index, item.source);
         if (!kind) continue;
         const link = kind === 'link' && line.startsWith('/SKILL.md', match.index + name.length);
-        if (!link && knownNames && !knownNames.has(name)) continue;
-        if (link && path === 'SKILL.md' && item.id !== 'pstack/poteto-help') {
-          mandatory.add(name);
-        } else if (kind !== 'link' || link) {
-          optional.add(name);
-        }
+        if (kind === 'link' && !link) continue;
+        if (required || (link && path === 'SKILL.md' && !rules.directory)) mandatory.add(name);
+        else if (link || knownNames.has(name)) optional.add(name);
+        else continue;
         if (!locations.has(name)) locations.set(name, path + '#' + (index + 1));
       }
     }
   }
-  if (item.id === 'pstack/poteto-mode' && optional.has('unslop')) mandatory.add('unslop');
   const qualify = name => item.source + '/' + name;
   return {
     dependencies: [...mandatory].map(qualify),

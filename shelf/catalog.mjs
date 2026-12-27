@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, dirname, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { check, exists, files, git, json, read, remove, validName } from './common.mjs';
-import { adapters, bundleOnly, isBundle, requiredSkills, roles, scriptNotes } from './pstack-rules.mjs';
+import { isBundle, pstackRules } from './pstack-rules.mjs';
 import { dependencies } from './references.mjs';
 
 const required = {
@@ -141,19 +141,10 @@ export function inspect(origin, folder, originalName) {
     ...origin, id, name, description, folder, paths, scripts: scriptFiles(folder, paths),
     path: relative(origin.repo, folder).split('\\').join('/')
   };
-  const pstack = origin.source === 'pstack';
-  const requiredNames = pstack && Object.hasOwn(requiredSkills, name) ? requiredSkills[name] : required[id] ?? [];
-  const capabilities = [];
-  if (pstack && Object.hasOwn(adapters, name)) capabilities.push(adapters[name]);
-  if (pstack) {
-    for (const [role, owner] of Object.entries(roles)) {
-      if (owner === name) capabilities.push('子代理 ' + role);
-    }
-  }
-  const unsupported = pstack && !origin.bundled && Object.hasOwn(bundleOnly, name) ? bundleOnly[name] : null;
-  const risk = pstack && Object.hasOwn(scriptNotes, name) ? scriptNotes[name] : riskNotes[id];
+  const rules = origin.source === 'pstack' ? pstackRules(name, origin.bundled) : { required: required[id] };
+  const { capabilities = [], unsupported, risk = riskNotes[id] } = rules;
   return {
-    ...item, ...dependencies(item, requiredNames, origin.knownNames),
+    ...item, ...dependencies(item, rules),
     capabilities, unsupported, support: capabilities.join('、'),
     risk: risk ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
   };

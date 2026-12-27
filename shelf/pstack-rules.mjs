@@ -12,7 +12,7 @@ export const bundleFiles = [
 export const isBundle = source => source?.mode === 'all' &&
   source.repository === 'cursor/plugins' && source.path === 'pstack/skills';
 
-export const bundleOnly = {
+const bundleOnly = {
   'poteto-mode': '依赖 poteto-agent、角色配置与整套工作流',
   'no-comments': '依赖 comment-sicko 子代理',
   'poteto-help': '依赖整套 pstack、上层 README 和指南',
@@ -40,12 +40,28 @@ export const adapters = {
   'swarm': '多工作区委派'
 };
 
-export const requiredSkills = {
-  teach: ['how', 'why']
+const workflowRules = {
+  'poteto-mode': { requiredIfReferenced: ['unslop'], titlePrefix: 'principle-' },
+  'poteto-help': { directory: true },
+  teach: { required: ['how', 'why'] }
 };
 
-export const scriptNotes = {
+const scriptNotes = {
   'poteto-mode': '工作流调用时检查工作树、读取 PR 和会话记录，可能联网并用 Bun 安装依赖。',
   'show-me-your-work': '运行 log.sh 时创建或追加决策记录文件。',
   'statechart': '验证模型和绘图时可能联网安装 Java、TLC 或 Lean，加载指定的 JavaScript 文件。'
 };
+
+export function pstackRules(name, bundled) {
+  const capabilities = [];
+  if (Object.hasOwn(adapters, name)) capabilities.push(adapters[name]);
+  for (const [role, owner] of Object.entries(roles)) {
+    if (owner === name) capabilities.push('子代理 ' + role);
+  }
+  return {
+    ...Object.hasOwn(workflowRules, name) && workflowRules[name],
+    capabilities,
+    unsupported: !bundled && Object.hasOwn(bundleOnly, name) ? bundleOnly[name] : null,
+    risk: Object.hasOwn(scriptNotes, name) ? scriptNotes[name] : null
+  };
+}
