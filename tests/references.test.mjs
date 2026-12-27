@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withCatalog } from '../shelf/catalog.mjs';
+import { inspect, withCatalog } from '../shelf/catalog.mjs';
 import { adaptEntry } from '../shelf/pstack.mjs';
 import { git, read, remove, write } from '../shelf/common.mjs';
 
@@ -15,8 +15,15 @@ function fixture(t) {
   const entry = (name, text) => write(join(skills, name, 'SKILL.md'),
     '---\nname: ' + name + '\ndescription: Reference fixture\n---\n' + text + '\n');
   write(join(mirror, 'pstack/LICENSE'), 'MIT');
-  entry('poteto-mode', 'Use **unslop**. Before review → **no-comments**.');
+  entry('poteto-mode', [
+    'Use **unslop**. Before review → **no-comments**.',
+    '## Principles',
+    '- **Test Behavior, Not Implementation.** Check behavior.',
+    '## Other',
+    '- **Not a Principle.** No match.'
+  ].join('\n'));
   entry('poteto-help', '[`/tdd`](../tdd/SKILL.md) and [`/teach`](../teach/SKILL.md)');
+  entry('principle-test-behavior-not-implementation', 'Example');
   entry('sample', 'This unrelated text mentions Cursor and a Task.');
   for (const name of ['unslop', 'no-comments', 'teach', 'tdd', 'why', 'how']) entry(name, name);
   const playbook = join(skills, 'poteto-mode/playbooks/bug-fix.md');
@@ -35,6 +42,8 @@ test('catalog distinguishes required, optional, client and help references', asy
   assert.ok(mode.dependencies.includes('pstack/unslop'));
   assert.ok(mode.optional.includes('pstack/no-comments'));
   assert.ok(mode.optional.includes('pstack/tdd'));
+  assert.ok(mode.optional.includes('pstack/principle-test-behavior-not-implementation'));
+  assert.ok(!mode.optional.includes('pstack/principle-not-a-principle'));
   assert.match(mode.capabilities.join(' '), /poteto-agent/);
   assert.deepEqual(catalog.get('pstack/poteto-help').dependencies, []);
   assert.ok(catalog.get('pstack/poteto-help').optional.includes('pstack/teach'));
@@ -97,4 +106,13 @@ test('same-name references in playbooks, guides and invocations round-trip witho
   assert.equal(read(playbook), original);
   assert.equal(read(links), text.join('\n'));
   assert.match(read(join(catalog.get('pstack/tdd').folder, 'SKILL.md')), /^name: tdd$/m);
+});
+
+test('a deleted required skill remains visible even when missing from the upstream catalog', async t => {
+  const catalog = await fixture(t);
+  const mode = catalog.get('pstack/poteto-mode');
+  const knownNames = new Set(mode.knownNames);
+  knownNames.delete('unslop');
+  const item = inspect({ ...mode, knownNames }, mode.folder);
+  assert.ok(item.dependencies.includes('pstack/unslop'));
 });
