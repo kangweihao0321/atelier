@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { check, read, write } from './common.mjs';
 import { roles } from './pstack-rules.mjs';
 
-const word = /(?<![\w-])[a-z0-9][a-z0-9_-]*(?![\w-])/g;
+const token = /⟦未收录 ([\w-]+\/[\w-]+)⟧|(?<![\w-])[a-z0-9][a-z0-9_-]*(?![\w-])/g;
 
 function referenceKind(line, name, offset, source) {
   const before = line.slice(0, offset);
@@ -36,9 +36,9 @@ export function dependencies(item, rules) {
           }
         }
       }
-      for (const match of line.matchAll(word)) {
+      for (const match of line.matchAll(token)) {
         const name = match[0];
-        if (name === item.name) continue;
+        if (match[1] || name === item.name) continue;
         const required = rules.requiredIfReferenced?.includes(name);
         const kind = referenceKind(line, name, match.index, item.source);
         if (!kind) continue;
@@ -61,12 +61,27 @@ export function dependencies(item, rules) {
 
 export function rewriteReferences(item, target, names, notes, previousNames = new Map()) {
   const replacements = new Map();
-  for (const [id, alias] of names) {
-    if (!id.startsWith(item.source + '/')) continue;
-    const current = previousNames.get(id) ?? id.split('/')[1];
-    if (current !== alias) replacements.set(current, alias);
+  const foreign = new Set();
+  const prefix = item.source + '/';
+  const ids = new Set(previousNames.keys());
+  for (const [id, name] of names) {
+    if (id.startsWith(prefix)) ids.add(id);
+    else {
+      foreign.add(name);
+      ids.add(prefix + name);
+    }
   }
-  if (!replacements.size) return;
+  function publishedName(id) {
+    const original = id.slice(prefix.length);
+    return names.get(id) ?? (foreign.has(original) ? `⟦未收录 ${id}⟧` : original);
+  }
+  for (const id of ids) {
+    if (!id.startsWith(prefix)) continue;
+    const current = previousNames.get(id) ?? id.slice(prefix.length);
+    const next = publishedName(id);
+    if (current !== next) replacements.set(current, next);
+  }
+  if (!replacements.size && !item.locked) return;
   for (const path of item.paths.filter(file => /\.(md|ya?ml)$/i.test(file))) {
     const file = join(target, path);
     const text = read(file);
@@ -75,14 +90,21 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
         return line.replace(/^(name:\s*["']?)([\w-]+)(["']?\s*)$/, (match, start, name, end) =>
           replacements.get(name) === names.get(item.id) ? start + names.get(item.id) + end : match);
       }
-      return line.replace(word, (name, offset) => {
+      const rendered = line.replace(token, (name, missing, offset) => {
+        if (missing) {
+          if (!item.locked || !missing.startsWith(prefix)) return name;
+          const next = publishedName(missing);
+          return line[offset - 1] === ']' && next !== name ? `(../${next}/SKILL.md)` : next;
+        }
         if (!replacements.has(name)) return name;
         if (referenceKind(line, name, offset, item.source)) return replacements.get(name);
+        if (foreign.has(name) && !item.knownNames?.has(name)) return name;
         if (name !== item.name && !line.slice(0, offset).endsWith('/')) {
           notes.add(`引用待核对 ${item.id}/${path} 第 ${index + 1} 行 · ${name}`);
         }
         return name;
       });
+      return rendered.replace(/\]\(\.\.\/(⟦未收录 [\w-]+\/[\w-]+⟧)\/SKILL\.md\)/g, ']$1');
     });
     const next = lines.join('\n');
     if (next !== text) write(file, next);
@@ -102,7 +124,7 @@ export function checkDependencies(items, selected, notes, previous = {}) {
     for (const dep of item.optional) {
       if (selected.has(dep) || (previous[item.id] && !previous[dep])) continue;
       const location = item.references?.get(dep);
-      notes.add(`${item.id} 可选引用 ${dep}${location ? ' · ' + location : ''}`);
+      notes.add(`${item.id} 可选引用 ${dep} 未收录${location ? ' · ' + location : ''}`);
     }
   }
   for (const [role, name] of Object.entries(roles)) {
