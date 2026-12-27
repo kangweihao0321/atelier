@@ -1,75 +1,63 @@
-import fs from 'node:fs';
 import { dirname, join } from 'node:path';
-import { check, digest, encode, exists, files, fingerprint, json, mkdir, read, write } from './common.mjs';
-import { scriptFiles } from './catalog.mjs';
-import { adapters, bundleFiles } from './pstack-rules.mjs';
+import { check, copyFiles, encode, exists, files, fingerprint, json, read, write } from './common.mjs';
+import { scriptApproval, scriptFiles, scriptHashes } from './scripts.mjs';
+import { adapterPath, adapters, bundleFiles, bundleLock, bundlePath } from './pstack-rules.mjs';
 
-export const bundlePath = 'upstream/pstack';
-export const bundleLock = 'upstream/pstack.lock.json';
-
-// Keep the skill tree at the common plugin root. Only non-skill files live here.
-export function stageBundle({ root, staging, origin, paths, actions, risks }) {
+export function verifiedBundle(root, include) {
+  const record = json(join(root, bundleLock));
   const target = join(root, bundlePath);
-  const old = json(join(root, bundleLock));
-  if (old || exists(target)) {
-    check(old && exists(target) && fingerprint(target) === old.content,
-      'pstack 配套目录有本地改动或缺失，请先核对');
-  }
-  if (!origin) {
-    if (old) {
-      paths.add(bundlePath);
-      paths.add(bundleLock);
-      actions.push('移除 pstack 整包配套');
-    }
+  if (!record && !exists(target)) return null;
+  check(record && exists(target) && fingerprint(target, include) === record.content,
+    'pstack 配套文件校验失败，目录有本地改动或缺失，请先核对');
+  return record;
+}
+
+export function stageBundle({ root, staging, origins, bundled, refresh }) {
+  const old = verifiedBundle(root);
+  if (!refresh && old) {
+    check(bundled, '整包模式已变化，请先使用 sync 核对配套资源');
     return;
   }
+  const origin = origins.find(item => item.bundled);
+  if (!origin) return old && { action: '移除 pstack 整包配套' };
+
   const source = dirname(origin.skillRoot);
   const dest = join(staging, bundlePath);
   const resources = files(source).filter(path => !path.startsWith('skills/'));
   for (const path of bundleFiles) check(resources.includes(path), 'pstack 缺少配套文件 ' + path);
   if (old) {
-    const previous = files(target).filter(path => path.endsWith('/SKILL.md'));
+    const previous = files(join(root, bundlePath)).filter(path => path.endsWith('/SKILL.md'));
     const current = resources.filter(path => path.endsWith('/SKILL.md'));
     check(encode(previous) === encode(current), '整包附属技能清单变更，请单独核对 ' + current.join('、'));
   }
-  for (const path of resources) {
-    const file = join(dest, path);
-    mkdir(dirname(file));
-    fs.copyFileSync(join(source, path), file, fs.constants.COPYFILE_EXCL);
-  }
+  copyFiles(source, dest, resources);
   const content = fingerprint(dest);
-  const scripts = scriptHashes(source, scriptFiles(source, resources));
+  const scripts = scriptHashes(dest, scriptFiles(source, resources));
   if (old?.content === content && encode(old.scripts) === encode(scripts)) return;
-  const changed = Object.keys(scripts).filter(name => old?.scripts[name] !== scripts[name]);
-  if (changed.length) {
-    const files = changed.map(path => path + '  ' + scripts[path]);
-    risks.push('⚠ pstack 配套目录发现新脚本或脚本变更，请人工核对用途、联网及写入行为\n' + files.join('\n'));
-  }
   const { repository, revision } = origin;
   const version = json(join(dest, 'plugin.json')).version;
-  write(join(staging, bundleLock), encode({ repository, revision, version, content, scripts }));
-  actions.push(`更新 pstack 配套 v${version} · ${resources.length} 个文件 · ${revision.slice(0, 9)}`);
-  paths.add(bundlePath);
-  paths.add(bundleLock);
-}
-
-export function scriptHashes(folder, paths) {
-  return Object.fromEntries(paths.map(path => [path, digest(fs.readFileSync(join(folder, path)))]));
+  const record = { repository, revision, version, content, scripts };
+  write(join(staging, bundleLock), encode(record));
+  return {
+    action: `更新 pstack 配套 v${version} · ${resources.length} 个文件 · ${revision.slice(0, 9)}`,
+    approval: scriptApproval('pstack:resources', record, old,
+      '⚠ pstack 配套目录发现新脚本或脚本变更，请人工核对用途、联网及写入行为')
+  };
 }
 
 export function adaptEntry(item, folder) {
+  if (!item.bundled || item.record || !Object.hasOwn(adapters, item.name)) return;
   const file = join(folder, 'SKILL.md');
   const original = read(file);
-  if (!Object.hasOwn(adapters, item.name)) return;
   const header = original.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
   check(header, '无法识别技能头部 ' + item.id);
   const note = [
     '',
-    '> Skill Shelf: On Codex, Claude Code or Antigravity, first read [the client adapter](../../adapters/pstack.md) relative to this real file (resolve directory links). In a shared installation that file is ~/.skill-shelf/adapters/pstack.md. Apply its tool, path and permission mappings to the upstream instructions below.',
+    `> Skill Shelf: On Codex, Claude Code or Antigravity, first read [the client adapter](../../${adapterPath}) relative to this real file (resolve directory links). In a shared installation that file is ~/.skill-shelf/${adapterPath}. Apply its tool, path and permission mappings to the upstream instructions below.`,
     ''
   ].join('\n');
   const body = original.slice(header[0].length)
-    .replaceAll('../../docs/', '../../upstream/pstack/docs/')
-    .replaceAll('../../README.md', '../../upstream/pstack/README.md');
+    .replaceAll('../../docs/', `../../${bundlePath}/docs/`)
+    .replaceAll('../../README.md', `../../${bundlePath}/README.md`);
   write(file, header[0] + note + body);
 }

@@ -123,3 +123,104 @@ test('TypeScript best practices require the type system principle even when it i
   assert.throws(() => checkDependencies([item], new Set([item.id]), new Set()),
     /typescript-best-practices.*缺少必需项.*pstack\/principle-type-system-discipline/);
 });
+
+test('prose, examples and metadata stay intact and do not create dependencies', async t => {
+  const { rewriteReferences } = await import('../shelf/references.mjs');
+  const sample = (await fixture(t)).get('pstack/sample');
+  const file = join(sample.folder, 'SKILL.md');
+  const body = [
+    '---', 'name: sample', 'metadata: "teach" and /teach', '---',
+    'The word "teach" and the labels **tdd** and `tdd` are ambiguous.',
+    'Example: `printf "/teach"` and [external](https://example.com/../tdd/SKILL.md).',
+    'Do not use /matt:tdd or $other:teach.',
+    '```sh', 'echo /teach', 'name: sample', '[demo](../tdd/SKILL.md)', '```',
+    '~~~md', 'Use **tdd** or $teach.', '~~~',
+    '    /teach', 'name: sample',
+    'Shell examples: `/bin/echo /tdd` and `$HOME/bin/echo /teach`.'
+  ].join('\r\n');
+  write(file, body);
+  write(join(sample.folder, 'agents/openai.yaml'), 'display_name: "teach"\n');
+  const item = inspect(sample, sample.folder);
+  assert.deepEqual(item.dependencies, []);
+  assert.deepEqual(item.optional, []);
+  const notes = new Set();
+  const names = new Map([['pstack/teach', 'pstack-teach'], ['pstack/tdd', 'pstack-tdd'],
+    ['pstack/sample', 'pstack-sample']]);
+  rewriteReferences(item, sample.folder, names, notes);
+  assert.equal(read(file), body.replace('name: sample', 'name: pstack-sample'));
+  assert.equal(read(join(sample.folder, 'agents/openai.yaml')), 'display_name: "teach"\n');
+  assert.match([...notes].join('\n'), /sample\/SKILL.md 第 5 行 · teach/);
+  assert.doesNotMatch([...notes].join('\n'), /第 (?:6|7|9|11|14|16) 行/);
+});
+
+test('real commands, links and explicit skill calls share locations and round-trip after examples', async t => {
+  const { rewriteReferences } = await import('../shelf/references.mjs');
+  const sample = (await fixture(t)).get('pstack/sample');
+  const file = join(sample.folder, 'SKILL.md');
+  const text = [
+    '---', 'name: sample', '---', '```md', '[demo](../tdd/SKILL.md)', '```',
+    'Run `/pstack:teach` or $skill-shelf:teach. Use the **tdd** skill.',
+    'See [test](../tdd/SKILL.md).',
+    'Try `/poteto-mode reproduce first, then /tdd it.`'
+  ].join('\n');
+  write(file, text);
+  const item = inspect(sample, sample.folder);
+  assert.deepEqual(item.dependencies, ['pstack/tdd']);
+  assert.deepEqual(item.optional, ['pstack/teach', 'pstack/poteto-mode']);
+  assert.equal(item.references.get('pstack/teach'), 'SKILL.md#7');
+  assert.equal(item.references.get('pstack/tdd'), 'SKILL.md#7');
+  const names = new Map([['pstack/teach', 'pstack-teach'], ['pstack/tdd', 'pstack-tdd']]);
+  rewriteReferences(item, sample.folder, names, new Set());
+  assert.match(read(file), /\x60\/pstack:pstack-teach\x60 or \$skill-shelf:pstack-teach.*\*\*pstack-tdd\*\*/);
+  assert.ok(read(file).includes('[test](../pstack-tdd/SKILL.md)'));
+  assert.ok(read(file).includes('[demo](../tdd/SKILL.md)'));
+  assert.ok(read(file).includes('then /pstack-tdd it.'));
+  rewriteReferences(item, sample.folder, new Map(), new Set(), names);
+  assert.equal(read(file), text);
+});
+
+test('explicit skill lists preserve calls without treating quoted prose as commands', async t => {
+  const { rewriteReferences } = await import('../shelf/references.mjs');
+  const sample = (await fixture(t)).get('pstack/sample');
+  const file = join(sample.folder, 'SKILL.md');
+  const text = [
+    '---', 'name: sample', '---',
+    'Call the Skill tool twice, for "tdd" and "teach".',
+    'Companion to `how` and `why`.',
+    'The **principle-test-behavior-not-implementation** applies.',
+    'Ask "why" again.'
+  ].join('\n');
+  write(file, text);
+  const item = inspect(sample, sample.folder);
+  assert.deepEqual(item.optional, ['pstack/tdd', 'pstack/teach', 'pstack/how', 'pstack/why',
+    'pstack/principle-test-behavior-not-implementation']);
+  const names = new Map([['pstack/tdd', 'pstack-tdd'], ['pstack/teach', 'pstack-teach'],
+    ['pstack/why', 'pstack-why']]);
+  rewriteReferences(item, sample.folder, names, new Set());
+  assert.ok(read(file).includes('for "pstack-tdd" and "pstack-teach".'));
+  assert.ok(read(file).includes('and `pstack-why`.'));
+  assert.ok(read(file).endsWith('Ask "why" again.'));
+});
+
+test('commands in descriptions and agent prompts remain callable after a rename', async t => {
+  const { rewriteReferences } = await import('../shelf/references.mjs');
+  const sample = (await fixture(t)).get('pstack/sample');
+  const file = join(sample.folder, 'SKILL.md');
+  const prompt = join(sample.folder, 'agents/openai.yaml');
+  write(file, '---\nname: sample\ndescription: "Implement the result of /tdd."\n---\n');
+  write(prompt, 'interface:\n  display_name: "teach"\n  default_prompt: "Run $teach."\n');
+  const item = inspect(sample, sample.folder);
+  assert.deepEqual(new Set(item.optional), new Set(['pstack/tdd', 'pstack/teach']));
+  const names = new Map([['pstack/tdd', 'pstack-tdd'], ['pstack/teach', 'pstack-teach']]);
+  rewriteReferences(item, sample.folder, names, new Set());
+  assert.match(read(file), /result of \/pstack-tdd\./);
+  assert.equal(read(prompt), 'interface:\n  display_name: "teach"\n  default_prompt: "Run $pstack-teach."\n');
+  write(file, '---\nname: sample\ndescription: >-\n  Run /tdd now.\nmetadata:\n  label: "/tdd"\n---\n');
+  write(prompt, 'interface:\n  default_prompt: |\n    Run $teach now.\n  display_name: "$teach"\n');
+  const multiline = inspect(sample, sample.folder);
+  assert.equal(multiline.references.get('pstack/tdd'), 'SKILL.md#4');
+  assert.equal(multiline.references.get('pstack/teach'), 'agents/openai.yaml#3');
+  rewriteReferences(multiline, sample.folder, names, new Set());
+  assert.ok(read(file).includes('Run /pstack-tdd now.\nmetadata:\n  label: "/tdd"'));
+  assert.ok(read(prompt).includes('Run $pstack-teach now.\n  display_name: "$teach"'));
+});

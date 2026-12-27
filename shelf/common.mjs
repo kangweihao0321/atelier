@@ -52,6 +52,14 @@ export function files(root, relative = '') {
     files(root, relative ? relative + '/' + name : name));
 }
 
+export function copyFiles(source, target, paths) {
+  for (const path of paths) {
+    const destination = join(target, path);
+    mkdir(dirname(destination));
+    fs.copyFileSync(join(source, path), destination, fs.constants.COPYFILE_EXCL);
+  }
+}
+
 export function fingerprint(root, include = () => true) {
   const entries = files(root).filter(include).map(name => [name, digest(fs.readFileSync(join(root, name)))]);
   return digest(encode(entries));

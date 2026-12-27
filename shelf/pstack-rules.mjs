@@ -1,6 +1,10 @@
 import { json } from './common.mjs';
 
-export const { roles } = json(new URL('./install-layout.json', import.meta.url));
+export const defaultLayout = json(new URL('./install-layout.json', import.meta.url));
+export const { roles } = defaultLayout;
+export const bundlePath = 'upstream/pstack';
+export const bundleLock = bundlePath + '.lock.json';
+export const adapterPath = 'adapters/pstack.md';
 
 export const bundleFiles = [
   'README.md', 'LICENSE', 'plugin.json', '.cursor-plugin/plugin.json',

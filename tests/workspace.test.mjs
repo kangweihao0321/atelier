@@ -199,3 +199,59 @@ test('a workspace link to an external directory is still a workspace path', t =>
   assert.equal(run('link/inventory.json').status, 1);
   assert.ok(!exists(join(outside, 'inventory.json')));
 });
+
+test('only the bundled source gets the pstack adapter, including when the published name changes', async t => {
+  const { dev, mirrors } = workspace(t);
+  const body = 'See ../../README.md and ../../docs/guide/README.md.';
+  upstream(mirrors, 'pstack', { arena: body }, 'pstack');
+  upstream(mirrors, 'matt', { arena: body });
+  const sources = {
+    pstack: { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] },
+    matt: { repository: 'example/matt', path: 'skills', include: ['arena'] }
+  };
+  for (const path of manifests) write(join(dev, path), '{"version":"1.0.0"}');
+  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'catalog.json'), '["pstack/arena"]');
+  const options = { mirrors, yes: true };
+  await manage(dev, 'sync', [], options);
+  const installed = name => read(join(dev, 'skills', name, 'SKILL.md'));
+  const adapted = installed('pstack-arena');
+  assert.equal(adapted.match(/^> Skill Shelf:/gm)?.length, 1);
+  assert.ok(adapted.includes('../../upstream/pstack/docs/guide/README.md'));
+  assert.ok(installed('matt-arena').endsWith(body + '\n'));
+  assert.doesNotMatch(installed('matt-arena'), /adapters\/pstack/);
+  await manage(dev, 'remove', ['matt/arena'], options);
+  assert.equal(installed('arena'), adapted.replace('name: pstack-arena', 'name: arena'));
+  await manage(dev, 'add', ['matt/arena'], options);
+  assert.equal(installed('pstack-arena'), adapted);
+});
+
+test('identical scripts in a bundle and a skill require independent approval and publish together', async t => {
+  const { dev, mirrors } = workspace(t);
+  upstream(mirrors, 'pstack', { sample: 'body' }, 'pstack');
+  const repo = join(mirrors, 'pstack');
+  const sources = { pstack: { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] } };
+  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'catalog.json'), '["pstack/sample"]');
+  const contents = '#!/bin/sh\nexit 42\n';
+  for (const base of ['pstack', 'pstack/skills/sample']) write(join(repo, base, 'scripts/check'), contents);
+  git(repo, 'add', '-A');
+  git(repo, '-c', 'user.email=fixture@example.com', '-c', 'user.name=fixture',
+    '-c', 'commit.gpgSign=false', 'commit', '-qm', 'scripts');
+  const run = confirm => manage(dev, 'sync', [], { mirrors, yes: true }, confirm);
+  const prompts = [];
+  await assert.rejects(run(async question => prompts.push(question) === 1), /脚本等待明确确认/);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0], /pstack 配套/);
+  assert.match(prompts[1], /pstack\/sample/);
+  for (const path of ['upstream', 'skills', 'shelf.lock.json']) assert.ok(!exists(join(dev, path)));
+  await run(async () => true);
+  const lock = json(join(dev, 'shelf.lock.json'));
+  const pack = json(join(dev, 'upstream/pstack.lock.json'));
+  assert.deepEqual(Object.keys(pack.scripts), ['scripts/check']);
+  assert.deepEqual(pack.scripts, lock['pstack/sample'].scripts);
+  for (const base of ['upstream/pstack', 'skills/sample']) {
+    assert.equal(read(join(dev, base, 'scripts/check')), contents);
+  }
+  await run(async () => assert.fail('approved scripts should not prompt again'));
+});

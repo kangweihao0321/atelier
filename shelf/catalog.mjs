@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { check, exists, files, git, json, read, remove, validName } from './common.mjs';
 import { isBundle, pstackRules } from './pstack-rules.mjs';
 import { dependencies } from './references.mjs';
+import { scriptFiles } from './scripts.mjs';
 
 const required = {
   'matt/grill-me': ['grilling'],
@@ -67,7 +68,8 @@ export function config(root) {
 }
 
 export function recordSelection(settings, selected) {
-  const { sources, baseline, document } = settings;
+  const { sources, baseline } = settings;
+  const document = settings.document.clone();
   const updated = new Set(baseline);
   let changed = false;
   for (const [source, entry] of Object.entries(sources)) {
@@ -119,35 +121,56 @@ function discover(folder) {
     .flatMap(child => discover(join(folder, child.name)));
 }
 
-export function scriptFiles(folder, paths) {
-  return paths.filter(path => {
-    const full = join(folder, path);
-    if (/(^|\/)(package\.json|bun\.lockb?|[\w.-]+\.lock|Makefile|Dockerfile)$/i.test(path)) return true;
-    if (/\.(sh|bash|zsh|py|js|ts|mjs|cjs|ps1|cmd|bat|rb|exe|dll|so|jar|java|lean|wasm|tsx|jsx|fish|pl|vbs|php|lua|go|rs|swift|dylib|com)$/i.test(path)) return true;
-    const data = fs.readFileSync(full);
-    return (process.platform !== 'win32' && (fs.statSync(full).mode & 0o111) !== 0) ||
-      data.subarray(0, 2).toString() === '#!' || /(^hooks:|(?:^|[ \t])!\x60[^\x60]+\x60|"(preinstall|postinstall)":)/m.test(data.toString());
-  });
-}
-
 export function inspect(origin, folder, originalName) {
+  const { source, repo, bundled, knownNames, record } = origin;
+  const { repository, revision } = record ?? origin;
   const paths = files(folder);
   const body = read(join(folder, 'SKILL.md'));
   const name = validName(originalName ?? body.match(/^name:\s*["']?([a-z0-9_-]+)["']?[ \t]*\r?$/m)?.[1]);
   const description = (body.match(/^description:[ \t]*(.+)$/m)?.[1] ?? name)
     .replace(/^["']|["']$/g, '').replace(/\p{Cc}/gu, '');
-  const id = origin.source + '/' + name;
+  const id = source + '/' + name;
   const item = {
-    ...origin, id, name, description, folder, paths, scripts: scriptFiles(folder, paths),
-    path: relative(origin.repo, folder).split('\\').join('/')
+    id, source, name, description, folder, paths, scripts: scriptFiles(folder, paths),
+    repo, repository, revision, bundled, knownNames, record,
+    path: record ? record.path : relative(repo, folder).split('\\').join('/')
   };
-  const rules = origin.source === 'pstack' ? pstackRules(name, origin.bundled) : { required: required[id] };
+  const rules = source === 'pstack' ? pstackRules(name, bundled) : { required: required[id] };
   const { capabilities = [], unsupported, risk = riskNotes[id] } = rules;
   return {
     ...item, ...dependencies(item, rules),
     capabilities, unsupported, support: capabilities.join('、'),
     risk: risk ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
   };
+}
+
+export function reviewedSkills(root, settings, previous) {
+  const aliases = new Map(Object.entries(previous).map(([id, record]) =>
+    [id.split('/')[0] + '/' + record.name, id]));
+  const originalId = id => aliases.get(id) ?? id;
+  const known = new Map();
+  for (const id of [...settings.baseline, ...aliases.keys(), ...Object.keys(previous)]) {
+    const [source, name] = id.split('/');
+    if (!known.has(source)) known.set(source, new Set());
+    known.get(source).add(name);
+  }
+  const reviewed = new Map();
+  for (const [id, record] of Object.entries(previous)) {
+    const [source, original] = id.split('/');
+    const folder = join(root, 'skills', validName(record.name));
+    check(exists(join(folder, 'SKILL.md')), id + ' 有本地改动或缺失');
+    const item = inspect({
+      source, repo: root, record, knownNames: known.get(source),
+      bundled: settings.bundled && source === 'pstack'
+    }, folder, original);
+    reviewed.set(id, {
+      ...item,
+      dependencies: item.dependencies.map(originalId),
+      optional: item.optional.map(originalId),
+      references: new Map([...item.references].map(([dep, path]) => [originalId(dep), path]))
+    });
+  }
+  return reviewed;
 }
 
 export function withCatalog(settings, mirrors, action) {
