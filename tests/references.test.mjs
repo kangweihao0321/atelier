@@ -212,4 +212,12 @@ test('commands in descriptions and agent prompts remain callable after a rename'
   rewriteReferences(item, sample.folder, names, new Set());
   assert.match(read(file), /result of \/pstack-tdd\./);
   assert.equal(read(prompt), 'interface:\n  display_name: "teach"\n  default_prompt: "Run $pstack-teach."\n');
+  write(file, '---\nname: sample\ndescription: >-\n  Run /tdd now.\nmetadata:\n  label: "/tdd"\n---\n');
+  write(prompt, 'interface:\n  default_prompt: |\n    Run $teach now.\n  display_name: "$teach"\n');
+  const multiline = inspect(sample, sample.folder);
+  assert.equal(multiline.references.get('pstack/tdd'), 'SKILL.md#4');
+  assert.equal(multiline.references.get('pstack/teach'), 'agents/openai.yaml#3');
+  rewriteReferences(multiline, sample.folder, names, new Set());
+  assert.ok(read(file).includes('Run /pstack-tdd now.\nmetadata:\n  label: "/tdd"'));
+  assert.ok(read(prompt).includes('Run $pstack-teach now.\n  display_name: "$teach"'));
 });

@@ -11,6 +11,7 @@ import { git, json, read, remove, write } from '../shelf/common.mjs';
 const cli = resolve('bin/skill-shelf.mjs');
 const guide = [
   'Call /teach, $tdd, /skill-shelf:tdd, **tdd** or "teach".',
+  'Use `tdd` skill. Use `teach` skill.',
   '[teach](../teach/SKILL.md) and [test](../tdd/SKILL.md)',
   'Do you teach tdd? See https://example.com/teach.'
 ].join('\n');
@@ -90,6 +91,7 @@ for (const [removed, kept] of [['pstack', 'matt'], ['matt', 'pstack']]) {
     assert.deepEqual(lock(), afterRemoval);
     run('add', ids(removed));
     assert.deepEqual(lock(), both);
+    assert.ok(calls(removed).includes('Use `' + removed + '-tdd` skill.'));
     run('remove', ids(kept));
     assert.equal(calls(removed), guide);
     run('sync');
