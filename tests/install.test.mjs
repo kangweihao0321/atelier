@@ -1,0 +1,163 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { encode, exists, files, fingerprint, git, json, mkdir, read, remove, write } from '../shelf/common.mjs';
+
+function fixture(t) {
+  const temp = fs.mkdtempSync(join(tmpdir(), 'skill-shelf-upgrade-'));
+  t.after(() => remove(temp));
+  const home = join(temp, 'home');
+  const repo = join(temp, 'release');
+  const root = join(home, '.skill-shelf');
+  const state = join(home, '.local/state/skill-shelf/install.json');
+  for (const dir of ['.claude', '.codex', '.gemini/config']) mkdir(join(home, dir));
+  for (const dir of ['bin', 'shelf']) {
+    for (const name of files(dir)) write(join(repo, dir, name), fs.readFileSync(join(dir, name)));
+  }
+  write(join(repo, '.gitignore'), '.DS_Store\n*.log\n');
+  const skill = join(repo, 'skills/demo');
+  write(join(skill, 'SKILL.md'), '---\nname: demo\ndescription: Example\n---\nHello\n');
+  write(join(repo, 'shelf.lock.json'), encode({ 'pstack/demo': { name: 'demo', content: fingerprint(skill) } }));
+  git(repo, 'init', '-b', 'main');
+  function publish() {
+    git(repo, 'add', '-A');
+    git(repo, '-c', 'user.email=fixture@example.com', '-c', 'user.name=fixture',
+      '-c', 'commit.gpgSign=false', 'commit', '-qm', 'fixture');
+  }
+  publish();
+  function run(command, { flags = [], crash, entry = resolve('bin/skill-shelf.mjs') } = {}) {
+    const args = [entry, command, '--from', repo, '--home', home, '--yes', ...flags];
+    if (crash) {
+      const preload = join(temp, 'interrupt.cjs');
+      write(preload, crash);
+      args.unshift('--require', preload);
+    }
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000, cwd: temp });
+    assert.ifError(result.error);
+    return { status: result.status, output: result.stdout + result.stderr };
+  }
+  function ok(command, options) {
+    const result = run(command, options);
+    assert.equal(result.status, 0, result.output);
+    return result.output;
+  }
+  return { home, repo, root, state, publish, run, ok };
+}
+
+test('a local Claude conflict preserves other clients and a later repair restores just Claude', t => {
+  const { home, ok } = fixture(t);
+  ok('install');
+  const entry = join(home, '.claude/skills/demo');
+  fs.unlinkSync(entry);
+  write(join(entry, 'my-note.txt'), 'keep');
+  assert.match(ok('update'), /已跳过/);
+  assert.equal(read(join(entry, 'my-note.txt')), 'keep');
+  for (const dir of ['.agents/skills', '.gemini/config/skills']) {
+    assert.match(read(join(home, dir, 'demo/SKILL.md')), /Hello/);
+  }
+  assert.match(ok('status'), /已跳过/);
+  remove(entry);
+  ok('update');
+  assert.match(read(join(entry, 'SKILL.md')), /Hello/);
+});
+
+test('status, update and uninstall tolerate system metadata and preserve unrelated files', t => {
+  const { root, home, ok, run } = fixture(t);
+  ok('install');
+  write(join(root, '.DS_Store'), 'metadata');
+  write(join(root, 'skills/demo/.DS_Store'), 'metadata');
+  ok('status');
+  ok('update');
+  const log = join(root, 'notes.log');
+  write(log, 'mine');
+  for (const command of ['status', 'update', 'uninstall']) {
+    const result = run(command);
+    assert.notEqual(result.status, 0);
+    assert.match(result.output, /notes\.log/);
+    assert.equal(read(log), 'mine');
+  }
+  remove(log);
+  const runtime = join(home, '.local/state/skill-shelf/runtime/result.log');
+  write(runtime, 'kept outside the release');
+  write(join(root, '.DS_Store'), 'metadata');
+  ok('uninstall');
+  assert.equal(read(runtime), 'kept outside the release');
+});
+
+test('the installed CLI uses target role declarations in one update and diagnoses an incomplete ledger', t => {
+  const { repo, state, root, publish, ok, run } = fixture(t);
+  ok('install');
+  const initial = json(state);
+  delete initial.schemaVersion;
+  write(state, encode(initial));
+  write(join(repo, 'upstream/pstack/README.md'), 'fixture');
+  write(join(repo, 'upstream/pstack.lock.json'), encode({ content: fingerprint(join(repo, 'upstream/pstack')) }));
+  write(join(repo, 'adapters/pstack.md'), 'fixture');
+  write(join(repo, 'shelf/install-layout.json'), encode({ schemaVersion: 1, roles: { reviewer: 'demo' } }));
+  write(join(repo, 'agents/reviewer.md'), 'review');
+  write(join(repo, 'adapters/codex/reviewer.toml'), 'review');
+  publish();
+  ok('update', { entry: join(root, 'bin/skill-shelf.mjs') });
+  const record = json(state);
+  assert.equal(record.schemaVersion, 1);
+  const roles = record.links.filter(link => link.role);
+  assert.equal(roles.length, 3);
+  for (const role of roles) assert.equal(read(role.path), 'review');
+  fs.unlinkSync(roles[0].path);
+  record.links = record.links.filter(link => link.path !== roles[0].path);
+  write(state, encode(record));
+  const status = run('status');
+  assert.notEqual(status.status, 0);
+  assert.match(status.output, /reviewer/);
+  ok('update');
+  ok('status');
+  assert.equal(read(roles[0].path), 'review');
+});
+
+test('interruption while preparing an install leaves a recoverable lock', t => {
+  const { home, ok, run } = fixture(t);
+  const crash = `
+    const child = require('node:child_process');
+    const original = child.execFileSync;
+    child.execFileSync = (...args) => {
+      const result = original(...args);
+      if (args[1].includes('clone')) process.exit(61);
+      return result;
+    };
+  `;
+  assert.equal(run('install', { crash }).status, 61);
+  assert.ok(exists(join(home, '.skill-shelf.installing')));
+  ok('install');
+  ok('status');
+  assert.ok(!fs.readdirSync(home).some(name => name.startsWith('.shelf-download-')));
+});
+
+test('a killed cutover rolls back the old installation before the next update attempt', t => {
+  const { home, repo, root, state, publish, ok, run } = fixture(t);
+  ok('install');
+  const before = read(state);
+  write(join(repo, 'next.txt'), 'new');
+  publish();
+  const crash = `
+    const fs = require('node:fs');
+    const original = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      original(from, to);
+      if (from === ${JSON.stringify(root)}) process.exit(62);
+    };
+  `;
+  assert.equal(run('update', { crash }).status, 62);
+  assert.ok(!exists(root));
+  const suspended = repo + '.offline';
+  fs.renameSync(repo, suspended);
+  assert.notEqual(run('update').status, 0);
+  assert.equal(read(state), before);
+  assert.match(read(join(home, '.agents/skills/demo/SKILL.md')), /Hello/);
+  fs.renameSync(suspended, repo);
+  ok('update');
+  assert.equal(read(join(root, 'next.txt')), 'new');
+  ok('status');
+});
