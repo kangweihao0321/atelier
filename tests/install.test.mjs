@@ -233,3 +233,36 @@ test('a client with an older protocol cannot overwrite a newer installation reco
     assert.equal(read(state), newer);
   }
 });
+
+test('an existing checkout without its ledger is diagnosed, not reported as absent', t => {
+  const { state, ok, run, root } = fixture(t);
+  ok('install');
+  fs.unlinkSync(state);
+  const result = run('status');
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /安装记录|未受管理/);
+  assert.ok(exists(join(root, 'skills/demo/SKILL.md')));
+});
+
+test('one update from the installed CLI includes a newly declared client without running the downloaded CLI', t => {
+  const { home, repo, root, state, publish, ok, run } = fixture(t);
+  ok('install');
+  const entry = join(root, 'bin/skill-shelf.mjs');
+  mkdir(join(home, '.example'));
+  const layout = join(repo, 'shelf/install-layout.json');
+  const rules = json(layout);
+  rules.clients = [{ name: 'Example', binary: 'example', directory: '.example' }];
+  write(layout, encode(rules));
+  write(join(repo, 'bin/skill-shelf.mjs'), 'throw new Error("unexpected execution");\n');
+  publish();
+  ok('update', { entry });
+  const path = join(home, '.example/skills/demo');
+  assert.ok(json(state).links.some(item => item.path === path));
+  assert.equal(fs.realpathSync(path), fs.realpathSync(join(root, 'skills/demo')));
+  ok('status');
+  rules.clients[0].directory = '../other';
+  write(layout, encode(rules));
+  publish();
+  assert.equal(run('update').status, 1);
+  assert.ok(exists(path));
+});
