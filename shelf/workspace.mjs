@@ -15,9 +15,11 @@ export async function withWriter(root, action) {
   try {
     fs.writeFileSync(join(claim, token), '');
     if (exists(lock)) {
+      check(fs.lstatSync(lock).isDirectory(), '无法识别同步锁 ' + lock);
       const owners = fs.readdirSync(lock);
       const pid = Number(owners[0]?.split('-')[0]);
-      check(owners.length === 1 && Number.isSafeInteger(pid) && pid > 0, '无法识别同步锁 ' + lock);
+      check(owners.length === 1 && /^\d+-[a-f0-9-]+$/.test(owners[0]) &&
+        Number.isSafeInteger(pid) && pid > 0, '无法识别同步锁 ' + lock);
       try {
         process.kill(pid, 0);
         throw new Error('其他进程正在同步，请稍后重试');
@@ -90,7 +92,10 @@ export function applyPreview(root, staging, paths, before, prepared) {
       if (exists(next)) move(next, dest);
       verify(dest, prepared.get(path));
     }
-    for (const path of paths) verify(join(backup, path), before.get(path));
+    for (const path of paths) {
+      verify(join(backup, path), before.get(path));
+      verify(join(root, path), prepared.get(path));
+    }
   } catch (error) {
     const failures = [];
     for (const restore of undo.reverse()) {

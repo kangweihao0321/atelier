@@ -194,7 +194,9 @@ function status(layout) {
     valid = false;
     console.log('异常入口', obsolete);
   }
-  check(valid && launcherOwned(layout) && state.schemaVersion === expected.schemaVersion,
+  // Older ledgers have no schema number. Account for every expected entry
+  // above, and write the current schema only on a successful update.
+  check(valid && launcherOwned(layout),
     '安装记录或入口不完整，请使用最新版本执行 update 修复。');
 }
 
