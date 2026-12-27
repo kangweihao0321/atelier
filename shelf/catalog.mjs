@@ -67,7 +67,8 @@ export function config(root) {
 }
 
 export function recordSelection(settings, selected) {
-  const { sources, baseline, document } = settings;
+  const { sources, baseline } = settings;
+  const document = settings.document.clone();
   const updated = new Set(baseline);
   let changed = false;
   for (const [source, entry] of Object.entries(sources)) {
