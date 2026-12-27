@@ -4,18 +4,59 @@ import { roles } from './pstack-rules.mjs';
 
 const token = /⟦未收录 ([\w-]+\/[\w-]+)⟧|(?<![\w-])[a-z0-9][a-z0-9_-]*(?![\w-])/g;
 
+// Analysis and renaming use the same line numbers and protected regions.
+function* referenceLines(path, lines) {
+  const yaml = /\.ya?ml$/i.test(path);
+  let header = lines[0].trim() === '---';
+  let fence;
+  for (const [index, line] of lines.entries()) {
+    if (yaml) {
+      if (/^\s*default_prompt:/.test(line)) yield { index, line };
+      continue;
+    }
+    if (header) {
+      if (index && line.trim() === '---') header = false;
+      if (path === 'SKILL.md' && /^name:/.test(line)) yield { index, line, declaration: true };
+      if (path === 'SKILL.md' && /^description:/.test(line)) yield { index, line };
+      continue;
+    }
+    const delimiter = line.trimEnd().match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (delimiter?.[1].startsWith(fence) && !delimiter[2].trim()) fence = null;
+    } else if (delimiter) {
+      fence = delimiter[1];
+    } else if (!/^(?: {4}|\t)/.test(line)) {
+      yield { index, line };
+    }
+  }
+}
+
 function referenceKind(line, name, offset, source) {
   const before = line.slice(0, offset);
   const after = line.slice(offset + name.length);
-  if (before.endsWith('../') && after.startsWith('/')) return 'link';
-  if (before.endsWith('**') && after.startsWith('**')) return 'bold';
-  const quote = before.at(-1);
-  if (['"', "'", '\x60'].includes(quote) && after.startsWith(quote)) return 'literal';
+  if (/(?:^|[\s(\[`"'])\.\.\/$/.test(before) && /^\/SKILL\.md(?![\w.-])/.test(after)) return 'link';
   const command = before.match(/(?:^|[\s\[(\x60"'*])[/\$](?:([\w-]+):)?$/);
   if (command && !after.startsWith('/') && (!command[1] || [source, 'skill-shelf'].includes(command[1]))) {
     return 'command';
   }
+  const quote = before.endsWith('**') ? '**' : before.at(-1);
+  if (!['**', '"', "'", '\x60'].includes(quote) || !after.startsWith(quote)) return null;
+  const lead = before.slice(0, -quote.length);
+  const tail = after.slice(quote.length);
+  if (/^\s+skill\b/i.test(tail) || /(?:→|\b(?:use|runs?|call|invoke|skill|skill is))\s*$/i.test(lead)) return 'skill';
+  if (source === 'pstack' && name.startsWith('principle-')) return 'skill';
+  if (quote === '\x60' && /\b(?:run it as an?|through|loads)\s*$/i.test(lead)) return 'skill';
+  const list = /\b(?:skill tool|skills like|companion to|(?:call|use|run|invoke)\s+[$/])[^.!?]*$/i;
+  if (list.test(lead) && /(?:,|\b(?:for|with|to|like|or|and))\s*$/i.test(lead)) return 'skill';
   return null;
+}
+
+// A backticked command is a reference. An expression containing one is an example.
+function referenceText(line) {
+  return line.replace(/https?:\/\/[^\s)]+|(`+)(.+?)\1/g, (span, quote, code) => {
+    if (quote && /^(?:[/$]|\.\.\/|[\w-]+$)/.test(code)) return span;
+    return ' '.repeat(span.length);
+  });
 }
 
 export function dependencies(item, rules) {
@@ -23,9 +64,10 @@ export function dependencies(item, rules) {
   const knownNames = item.knownNames ?? new Set();
   const optional = new Set();
   const locations = new Map();
-  for (const path of item.paths.filter(path => path.endsWith('.md'))) {
+  for (const path of item.paths.filter(path => /\.(md|ya?ml)$/i.test(path))) {
     const lines = read(join(item.folder, path)).split('\n');
-    for (const [index, line] of lines.entries()) {
+    for (const { index, line, declaration } of referenceLines(path, lines)) {
+      if (declaration) continue;
       if (rules.titlePrefix && path === 'SKILL.md') {
         const title = line.match(/^- \*\*([^*]+)\.\*\*/)?.[1];
         if (title) {
@@ -36,14 +78,13 @@ export function dependencies(item, rules) {
           }
         }
       }
-      for (const match of line.matchAll(token)) {
+      for (const match of referenceText(line).matchAll(token)) {
         const name = match[0];
         if (match[1] || name === item.name) continue;
         const required = rules.requiredIfReferenced?.includes(name);
         const kind = referenceKind(line, name, match.index, item.source);
         if (!kind) continue;
-        const link = kind === 'link' && line.startsWith('/SKILL.md', match.index + name.length);
-        if (kind === 'link' && !link) continue;
+        const link = kind === 'link';
         if (required || (link && path === 'SKILL.md' && !rules.directory)) mandatory.add(name);
         else if (link || knownNames.has(name)) optional.add(name);
         else continue;
@@ -85,12 +126,17 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
   for (const path of item.paths.filter(file => /\.(md|ya?ml)$/i.test(file))) {
     const file = join(target, path);
     const text = read(file);
-    const lines = text.split('\n').map((line, index) => {
-      if (path === 'SKILL.md' && /^name:/.test(line) && names.has(item.id)) {
-        return line.replace(/^(name:\s*["']?)([\w-]+)(["']?\s*)$/, (match, start, name, end) =>
-          replacements.get(name) === names.get(item.id) ? start + names.get(item.id) + end : match);
+    const lines = text.split('\n');
+    for (const { index, line, declaration } of referenceLines(path, lines)) {
+      if (declaration) {
+        const published = names.get(item.id) ?? item.name;
+        lines[index] = line.replace(/^(name:\s*["']?)([\w-]+)(["']?\s*)$/, (match, start, name, end) =>
+          replacements.get(name) === published ? start + published + end : match);
+        continue;
       }
+      const visible = referenceText(line);
       const rendered = line.replace(token, (name, missing, offset) => {
+        if (visible[offset] === ' ') return name;
         if (missing) {
           if (!item.record || !missing.startsWith(prefix)) return name;
           const next = publishedName(missing);
@@ -99,13 +145,13 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
         if (!replacements.has(name)) return name;
         if (referenceKind(line, name, offset, item.source)) return replacements.get(name);
         if (foreign.has(name) && !item.knownNames?.has(name)) return name;
-        if (name !== item.name && !line.slice(0, offset).endsWith('/')) {
+        if (name !== item.name && !/(?:\/|[/$][\w-]+:)$/.test(line.slice(0, offset))) {
           notes.add(`引用待核对 ${item.id}/${path} 第 ${index + 1} 行 · ${name}`);
         }
         return name;
       });
-      return rendered.replace(/\]\(\.\.\/(⟦未收录 [\w-]+\/[\w-]+⟧)\/SKILL\.md\)/g, ']$1');
-    });
+      lines[index] = rendered.replace(/\]\(\.\.\/(⟦未收录 [\w-]+\/[\w-]+⟧)\/SKILL\.md\)/g, ']$1');
+    }
     const next = lines.join('\n');
     if (next !== text) write(file, next);
   }
