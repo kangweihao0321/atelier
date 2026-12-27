@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { directoryLink } from '../shelf/install.mjs';
 import { encode, exists, files, fingerprint, git, json, mkdir, read, remove, write } from '../shelf/common.mjs';
 
 function fixture(t) {
@@ -374,4 +375,43 @@ test('only a confirmed upgrade records the first digest for a readable legacy ba
   assert.equal(json(state).backups[0].digest, fingerprint(record.backup));
   ok('uninstall');
   assert.match(read(join(path, 'SKILL.md')), /old revision/);
+});
+
+test('aliases of the future shared directory use one entry before and after installation', t => {
+  const { home, state, ok } = fixture(t);
+  const shared = join(home, '.agents/skills');
+  const alias = join(home, '.claude/skills');
+  directoryLink(shared, alias);
+  directoryLink(shared, join(home, '.codex/skills'));
+  ok('install', { flags: ['--dry-run'] });
+  assert.equal(exists(shared), false);
+  ok('install');
+  assert.deepEqual(json(state).links.map(link => link.path), [
+    join(shared, 'demo'), join(home, '.gemini/config/skills/demo')
+  ]);
+  assert.match(read(join(alias, 'demo/SKILL.md')), /Hello/);
+  ok('status');
+  ok('update');
+  ok('uninstall');
+  assert.ok(fs.lstatSync(alias).isSymbolicLink());
+  assert.equal(exists(join(alias, 'demo')), false);
+});
+
+test('an unrelated dangling client or legacy directory is reported and left alone', t => {
+  const { home, state, ok } = fixture(t);
+  const other = join(home, 'other/skills');
+  const broken = [join(home, '.claude/skills'), join(home, '.codex/skills')];
+  for (const path of broken) directoryLink(other, path);
+  const output = ok('install');
+  for (const path of broken) {
+    assert.ok(output.split('\n').some(line => line.includes(path) && /失效|无效|跳过/.test(line)), output);
+  }
+  assert.match(read(join(home, '.agents/skills/demo/SKILL.md')), /Hello/);
+  assert.match(read(join(home, '.gemini/config/skills/demo/SKILL.md')), /Hello/);
+  assert.equal(json(state).links.length, 2);
+  ok('status');
+  ok('update');
+  ok('uninstall');
+  assert.equal(exists(other), false);
+  for (const path of broken) assert.ok(fs.lstatSync(path).isSymbolicLink());
 });
