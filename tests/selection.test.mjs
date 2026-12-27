@@ -79,6 +79,7 @@ for (const [removed, kept] of [['pstack', 'matt'], ['matt', 'pstack']]) {
       assert.ok(missing.includes(id), missing);
     }
     assert.match(missing, /未收录/);
+    assert.doesNotMatch(missing, /\]\(\.\.\//);
     assert.doesNotMatch(missing, /(?:^|\s)[/$](?:skill-shelf:)?(?:tdd|teach)|\.\.\/(?:tdd|teach)\/|\*\*tdd\*\*|"teach"/);
     assert.ok(missing.endsWith('Do you teach tdd? See https://example.com/teach.'));
     assert.equal(calls(kept), guide);
@@ -121,4 +122,7 @@ test('select marks an upstream deletion, retains the locked copy and permits exp
   const removed = run('select', [], { input: '/pstack/tdd\r \r' });
   assert.match(removed, /移除 pstack\/tdd/);
   assert.equal(lock()['pstack/tdd'], undefined);
+  const afterRemoval = lock();
+  run('sync');
+  assert.deepEqual(lock(), afterRemoval);
 });
