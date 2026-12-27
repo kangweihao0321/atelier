@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { parse } from 'yaml';
 import { git, json, read, remove, write } from '../shelf/common.mjs';
 
 const cli = resolve('bin/skill-shelf.mjs');
@@ -95,6 +96,46 @@ for (const [removed, kept] of [['pstack', 'matt'], ['matt', 'pstack']]) {
     assert.equal(calls(removed), guide);
   });
 }
+
+test('interactive, command and YAML selection preview the same approval as automatic sync', t => {
+  const { root, mirrors, run, lock } = fixture(t);
+  run('remove', Object.keys(lock()).filter(id => id.startsWith('pstack/')));
+  const repo = join(mirrors, 'matt');
+  write(join(repo, 'skills/newcomer/SKILL.md'), '---\nname: newcomer\n---\n');
+  write(join(repo, 'skills/newcomer/demo.sh'), 'echo pending\n');
+  commit(repo);
+  const id = 'matt/newcomer';
+  const before = lock();
+  const plan = output => output.slice(output.indexOf('+ 新增')).split('正在读取')[0].trim();
+  const add = plan(run('add', [id, '--dry-run']));
+  assert.match(add, /^\+ 新增 newcomer .*matt\/newcomer/);
+  assert.match(add, /--approve-scripts [a-f0-9]{64}/);
+  assert.equal(plan(run('select', ['--dry-run'], { input: '/newcomer\r \r' })), add);
+  const config = join(root, 'shelf.yaml');
+  const settings = parse(read(config));
+  settings.sources.matt.include.push('newcomer');
+  write(config, JSON.stringify(settings));
+  const inventory = fs.mkdtempSync(join(tmpdir(), 'shelf-report-'));
+  t.after(() => remove(inventory));
+  const report = join(inventory, 'inventory.json');
+  assert.equal(plan(run('sync', ['--dry-run', '--inventory', report])), add);
+  assert.ok(json(report).some(item => item.id === id && item.scripts));
+  assert.deepEqual(lock(), before);
+  const token = add.match(/--approve-scripts ([a-f0-9]{64})/)[1];
+  assert.ok(run('sync', ['--approve-scripts', token]).startsWith(add));
+  assert.equal(lock()[id].revision, git(repo, 'rev-parse', 'HEAD'));
+  assert.equal(read(join(root, 'skills/newcomer/demo.sh')), 'echo pending\n');
+});
+
+test('dry runs leave the development directory untouched even during staging', t => {
+  const { root, run, lock } = fixture(t);
+  const before = lock();
+  fs.utimesSync(root, 1000000000, 1000000000);
+  const timestamp = fs.statSync(root).mtimeMs;
+  assert.match(run('remove', ['matt/teach', '--dry-run']), /移除 matt\/teach/);
+  assert.equal(fs.statSync(root).mtimeMs, timestamp);
+  assert.deepEqual(lock(), before);
+});
 
 test('selection keeps reviewed files and approval when a newer upstream skill needs a script', t => {
   const { root, mirrors, run, lock } = fixture(t);
