@@ -3,7 +3,7 @@ name: setup-pstack
 description: Configure which models pstack uses per role and at what reasoning budget. Detects your available models and writes an always-applied rule that overrides the skill defaults. Use for /setup-pstack, "configure pstack models", "pstack budget", or changing pstack's model choices.
 ---
 
-> Skill Shelf: On Codex, Claude Code or Antigravity, first read [the client adapter](../../adapters/pstack.md) relative to this real file (resolve directory links). In a shared installation that file is ~/.skill-shelf/adapters/pstack.md. Apply its tool, path and permission mappings to the upstream instructions below.
+> Atelier: On Codex, Claude Code or Antigravity, first read [the client adapter](../../adapters/pstack.md) relative to this real file (resolve directory links). In a shared installation that file is ~/.atelier/adapters/pstack.md. Apply its tool, path and permission mappings to the upstream instructions below.
 
 # Setup pstack
 

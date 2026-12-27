@@ -8,7 +8,7 @@ export function matches(item, query) {
 
 export function select(catalog, previous) {
   const { stdin, stdout } = process;
-  check(stdin.isTTY && stdout.isTTY, '选择器需要终端。也可以编辑 shelf.yaml 后执行 sync。');
+  check(stdin.isTTY && stdout.isTTY, '选择器需要终端。也可以编辑 atelier.yaml 后执行 sync。');
   const selected = new Set(previous);
   const entries = [...catalog.values()];
   let query = '';
@@ -22,7 +22,7 @@ export function select(catalog, previous) {
     const rows = Math.max(3, (stdout.rows ?? 24) - 9);
     const start = Math.max(0, cursor - Math.floor(rows / 2));
     const lines = [
-      `Skill Shelf    已选 ${selected.size}    匹配 ${visible.length}/${entries.length}`,
+      `Atelier    已选 ${selected.size}    匹配 ${visible.length}/${entries.length}`,
       `搜索  ${query}${searching ? '▏' : ''}`,
       searching ? '输入关键词  回车保留筛选  Esc 清除' :
         '↑↓ 移动  空格 选择  / 搜索  i 详情  回车预览  q 取消'

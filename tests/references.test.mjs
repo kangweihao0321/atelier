@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inspect, withCatalog } from '../shelf/catalog.mjs';
-import { adaptEntry } from '../shelf/pstack.mjs';
-import { git, read, remove, write } from '../shelf/common.mjs';
-import { referenceEdits } from '../shelf/references.mjs';
+import { inspect, withCatalog } from '../atelier/catalog.mjs';
+import { adaptEntry } from '../atelier/pstack.mjs';
+import { git, read, remove, write } from '../atelier/common.mjs';
+import { referenceEdits } from '../atelier/references.mjs';
 
 function rewriteReferences(item, folder, ...args) {
   for (const [file, text] of referenceEdits(item, folder, ...args)) write(join(folder, file), text);
@@ -64,7 +64,7 @@ test('adaptation uses reviewed names even when upstream mentions different tools
 });
 
 test('removal reports the caller, relevant playbook and affected role even on retained skills', async t => {
-  const { checkDependencies } = await import('../shelf/references.mjs');
+  const { checkDependencies } = await import('../atelier/references.mjs');
   const catalog = await fixture(t);
   const previous = Object.fromEntries(catalog);
   const retained = [...catalog.values()].filter(item => !['tdd', 'no-comments'].includes(item.name));
@@ -87,7 +87,7 @@ test('same-name references in playbooks, guides and invocations round-trip witho
   const links = join(item.folder, 'more.md');
   const text = [
     'Use /teach or $teach. Call the Skill tool with "tdd".',
-    'Try /skill-shelf:tdd and [guide](../teach/SKILL.md).',
+    'Try /atelier:tdd and [guide](../teach/SKILL.md).',
     'Do you teach tdd? Leave https://example.com/teach and matt/teach alone.'
   ];
   write(links, text.join('\n'));
@@ -102,7 +102,7 @@ test('same-name references in playbooks, guides and invocations round-trip witho
   for (const skill of catalog.values()) rewriteReferences(skill, skill.folder, prefixed, notes);
   assert.match(read(playbook), /\*\*pstack-tdd\*\* skill/);
   assert.match(read(links), /\/pstack-teach or \$pstack-teach.*"pstack-tdd"/);
-  assert.match(read(links), /\/skill-shelf:pstack-tdd.*\.\.\/pstack-teach\/SKILL.md/);
+  assert.match(read(links), /\/atelier:pstack-tdd.*\.\.\/pstack-teach\/SKILL.md/);
   assert.ok(read(links).includes(text[2]));
   assert.match([...notes].join('\n'), /more.md.*3.*teach/);
   assert.match(read(join(catalog.get('pstack/tdd').folder, 'SKILL.md')), /^name: pstack-tdd$/m);
@@ -122,7 +122,7 @@ test('a deleted required skill remains visible even when missing from the upstre
 });
 
 test('TypeScript best practices require the type system principle even when it is missing upstream', async () => {
-  const { checkDependencies } = await import('../shelf/references.mjs');
+  const { checkDependencies } = await import('../atelier/references.mjs');
   const item = inspect({ source: 'pstack', repo: process.cwd() }, 'skills/typescript-best-practices');
   assert.throws(() => checkDependencies([item], new Set([item.id]), new Set()),
     /typescript-best-practices.*缺少必需项.*pstack\/principle-type-system-discipline/);
@@ -161,7 +161,7 @@ test('real commands, links and explicit skill calls share locations and round-tr
   const file = join(sample.folder, 'SKILL.md');
   const text = [
     '---', 'name: sample', '---', '```md', '[demo](../tdd/SKILL.md)', '```',
-    'Run `/pstack:teach` or $skill-shelf:teach. Use the **tdd** skill.',
+    'Run `/pstack:teach` or $atelier:teach. Use the **tdd** skill.',
     'See [test](../tdd/SKILL.md).',
     'Try `/poteto-mode reproduce first, then /tdd it.`'
   ].join('\n');
@@ -173,7 +173,7 @@ test('real commands, links and explicit skill calls share locations and round-tr
   assert.equal(item.references.get('pstack/tdd'), 'SKILL.md#7');
   const names = new Map([['pstack/teach', 'pstack-teach'], ['pstack/tdd', 'pstack-tdd']]);
   rewriteReferences(item, sample.folder, names, new Set());
-  assert.match(read(file), /\x60\/pstack:pstack-teach\x60 or \$skill-shelf:pstack-teach.*\*\*pstack-tdd\*\*/);
+  assert.match(read(file), /\x60\/pstack:pstack-teach\x60 or \$atelier:pstack-teach.*\*\*pstack-tdd\*\*/);
   assert.ok(read(file).includes('[test](../pstack-tdd/SKILL.md)'));
   assert.ok(read(file).includes('[demo](../tdd/SKILL.md)'));
   assert.ok(read(file).includes('then /pstack-tdd it.'));

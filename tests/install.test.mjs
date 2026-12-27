@@ -4,24 +4,24 @@ import fs from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { directoryLink } from '../shelf/install.mjs';
-import { encode, exists, files, fingerprint, git, json, mkdir, read, remove, write } from '../shelf/common.mjs';
+import { directoryLink } from '../atelier/install.mjs';
+import { encode, exists, files, fingerprint, git, json, mkdir, read, remove, write } from '../atelier/common.mjs';
 
 function fixture(t) {
-  const temp = fs.mkdtempSync(join(tmpdir(), 'skill-shelf-upgrade-'));
+  const temp = fs.mkdtempSync(join(tmpdir(), 'atelier-upgrade-'));
   t.after(() => remove(temp));
   const home = join(temp, 'home');
   const repo = join(temp, 'release');
-  const root = join(home, '.skill-shelf');
-  const state = join(home, '.local/state/skill-shelf/install.json');
+  const root = join(home, '.atelier');
+  const state = join(home, '.local/state/atelier/install.json');
   for (const dir of ['.claude', '.codex', '.gemini/config']) mkdir(join(home, dir));
-  for (const dir of ['bin', 'shelf']) {
+  for (const dir of ['bin', 'atelier']) {
     for (const name of files(dir)) write(join(repo, dir, name), fs.readFileSync(join(dir, name)));
   }
   write(join(repo, '.gitignore'), '.DS_Store\n*.log\n');
   const skill = join(repo, 'skills/demo');
   write(join(skill, 'SKILL.md'), '---\nname: demo\ndescription: Example\n---\nHello\n');
-  write(join(repo, 'shelf.lock.json'), encode({ 'pstack/demo': { name: 'demo', content: fingerprint(skill) } }));
+  write(join(repo, 'atelier.lock.json'), encode({ 'pstack/demo': { name: 'demo', content: fingerprint(skill) } }));
   git(repo, 'init', '-b', 'main');
   function publish() {
     git(repo, 'add', '-A');
@@ -29,7 +29,7 @@ function fixture(t) {
       '-c', 'commit.gpgSign=false', 'commit', '-qm', 'fixture');
   }
   publish();
-  function run(command, { flags = [], crash, entry = resolve('bin/skill-shelf.mjs'), env = process.env } = {}) {
+  function run(command, { flags = [], crash, entry = resolve('bin/atelier.mjs'), env = process.env } = {}) {
     const args = [entry, command, '--from', repo, '--home', home, '--yes', ...flags];
     if (crash) {
       const preload = join(temp, 'interrupt.cjs');
@@ -47,6 +47,94 @@ function fixture(t) {
   }
   return { home, repo, root, state, publish, run, ok };
 }
+
+function previousInstallation(t) {
+  const setup = fixture(t);
+  const { home, repo, publish } = setup;
+  const oldRoot = join(home, '.skill-shelf');
+  const oldState = join(home, '.local/state/skill-shelf');
+  const win = process.platform === 'win32';
+  const oldCommand = join(home, '.local/bin', win ? 'skill-shelf.cmd' : 'skill-shelf');
+  const paths = [['atelier', 'shelf'], ['atelier.lock.json', 'shelf.lock.json'],
+    ['bin/atelier.mjs', 'bin/skill-shelf.mjs']];
+  for (const [from, to] of paths) fs.renameSync(join(repo, from), join(repo, to));
+  publish();
+  git(home, '-c', 'core.autocrlf=false', 'clone', '-q', repo, oldRoot);
+  for (const [from, to] of paths) fs.renameSync(join(repo, to), join(repo, from));
+  publish();
+
+  const entry = join(oldRoot, 'bin/skill-shelf.mjs');
+  mkdir(join(home, '.local/bin'));
+  if (win) write(oldCommand, '@echo off\r\nnode "' + entry.replaceAll('%', '%%') + '" %*\r\n');
+  else fs.symlinkSync(entry, oldCommand);
+  const link = join(home, '.agents/skills/demo');
+  const target = join(oldRoot, 'skills/demo');
+  mkdir(join(home, '.agents/skills'));
+  directoryLink(target, link);
+  const original = join(home, '.codex/skills/demo');
+  const backup = join(oldState, 'backups/saved/demo');
+  write(join(backup, 'SKILL.md'), 'original');
+  write(join(oldState, 'reports/previous.txt'), 'history');
+  write(join(home, '.config/skill-shelf/codex-models.md'), 'model choice');
+  write(join(oldState, 'install.json'), encode({
+    revision: git(oldRoot, 'rev-parse', 'HEAD'), links: [{ path: link, target }],
+    backups: [{ path: original, backup, digest: fingerprint(backup) }], conflicts: []
+  }));
+  return { ...setup, oldRoot, oldState, oldCommand, link, target, original, backup };
+}
+
+test('rename previews, preserves backups, history and settings, and restores on uninstall', t => {
+  const { home, root, state, ok, run, oldRoot, oldState, oldCommand, link, target, original, backup } = previousInstallation(t);
+  const before = fingerprint(oldState);
+  assert.match(ok('update', { flags: ['--dry-run'] }), /迁移共享版/);
+  assert.equal(fingerprint(oldState), before);
+  assert.equal(exists(root), false);
+  write(join(root, 'personal'), 'keep');
+  assert.match(run('update').output, /迁移目标已占用/);
+  assert.equal(read(join(root, 'personal')), 'keep');
+  assert.equal(fs.realpathSync(link), fs.realpathSync(target));
+  assert.ok(exists(oldCommand));
+  remove(root);
+  ok('update');
+  for (const path of [oldRoot, oldState, oldCommand, backup]) assert.equal(exists(path), false);
+  assert.equal(fs.realpathSync(link), fs.realpathSync(join(root, 'skills/demo')));
+  assert.equal(read(join(home, '.config/atelier/codex-models.md')), 'model choice');
+  assert.equal(read(join(home, '.local/state/atelier/reports/previous.txt')), 'history');
+  assert.equal(json(state).backups[0].backup, join(home, '.local/state/atelier/backups/saved/demo'));
+  const ledger = read(state);
+  ok('update');
+  ok('status');
+  assert.equal(read(state), ledger);
+  ok('uninstall');
+  assert.equal(read(join(original, 'SKILL.md')), 'original');
+});
+
+test('a failed release switch reverses the rename before retry', t => {
+  const { home, root, oldState, oldCommand, ok, run, link, target } = previousInstallation(t);
+  const before = fingerprint(oldState);
+  const crash = `
+    const fs = require('node:fs');
+    const rename = fs.renameSync;
+    fs.renameSync = function(from, to) {
+      if (to === ${JSON.stringify(root)}) throw new Error('simulated failure');
+      return rename(from, to);
+    };`;
+  assert.match(run('update', { crash }).output, /simulated failure/);
+  assert.equal(fingerprint(oldState), before);
+  assert.equal(fs.realpathSync(link), fs.realpathSync(target));
+  assert.ok(exists(oldCommand));
+  assert.ok(exists(join(home, '.config/skill-shelf/codex-models.md')));
+  assert.equal(exists(root), false);
+  ok('update');
+  ok('status');
+});
+
+test('an enabled plugin under the previous name blocks duplicate shared installs', t => {
+  const { home, run } = fixture(t);
+  write(join(home, '.codex/config.toml'), '[plugins."skill-shelf@skill-shelf"]\nenabled = true\n');
+  write(join(home, '.claude/settings.json'), '{"enabledPlugins":{"skill-shelf@skill-shelf":true}}');
+  assert.match(run('install').output, /已启用原生插件.*Codex.*Claude Code/);
+});
 
 test('a local Claude conflict preserves other clients and a later repair restores just Claude', t => {
   const { home, ok } = fixture(t);
@@ -81,7 +169,7 @@ test('status, update and uninstall tolerate system metadata and preserve unrelat
     assert.equal(read(log), 'mine');
   }
   remove(log);
-  const runtime = join(home, '.local/state/skill-shelf/runtime/result.log');
+  const runtime = join(home, '.local/state/atelier/runtime/result.log');
   write(runtime, 'kept outside the release');
   write(join(root, '.DS_Store'), 'metadata');
   ok('uninstall');
@@ -97,11 +185,11 @@ test('the installed CLI uses target role declarations in one update and diagnose
   write(join(repo, 'upstream/pstack/README.md'), 'fixture');
   write(join(repo, 'upstream/pstack.lock.json'), encode({ content: fingerprint(join(repo, 'upstream/pstack')) }));
   write(join(repo, 'adapters/pstack.md'), 'fixture');
-  write(join(repo, 'shelf/install-layout.json'), encode({ schemaVersion: 1, roles: { reviewer: 'demo' } }));
+  write(join(repo, 'atelier/install-layout.json'), encode({ schemaVersion: 1, roles: { reviewer: 'demo' } }));
   write(join(repo, 'agents/reviewer.md'), 'review');
   write(join(repo, 'adapters/codex/reviewer.toml'), 'review');
   publish();
-  ok('update', { entry: join(root, 'bin/skill-shelf.mjs') });
+  ok('update', { entry: join(root, 'bin/atelier.mjs') });
   const record = json(state);
   assert.equal(record.schemaVersion, 1);
   const roles = record.links.filter(link => link.role);
@@ -148,11 +236,11 @@ test('interruption while preparing an install leaves a recoverable lock', t => {
     };
   `;
   assert.equal(run('install', { crash }).status, 61);
-  assert.ok(exists(join(home, '.skill-shelf.installing')));
+  assert.ok(exists(join(home, '.atelier.installing')));
   ok('install', { flags: ['--dry-run'] });
   ok('install');
   ok('status');
-  assert.ok(!fs.readdirSync(home).some(name => name.startsWith('.shelf-download-')));
+  assert.ok(!fs.readdirSync(home).some(name => name.startsWith('.atelier-download-')));
 });
 
 test('a killed cutover rolls back the old installation before the next update attempt', t => {
@@ -184,7 +272,7 @@ test('a killed cutover rolls back the old installation before the next update at
 
 test('a second installer cannot take the running owner’s lock', t => {
   const { home, run } = fixture(t);
-  const lock = join(home, '.skill-shelf.installing', process.pid + '.aaa.lock');
+  const lock = join(home, '.atelier.installing', process.pid + '.aaa.lock');
   write(lock, '');
   const attempt = run('install');
   assert.notEqual(attempt.status, 0);
@@ -236,7 +324,7 @@ test('recovery keeps edits made to a promoted checkout before rollback', t => {
   fs.renameSync(repo, repo + '.offline');
   const recovery = run('update');
   assert.notEqual(recovery.status, 0);
-  const preserved = fs.readdirSync(home).find(name => name.startsWith('.shelf-download-'));
+  const preserved = fs.readdirSync(home).find(name => name.startsWith('.atelier-download-'));
   assert.ok(preserved, recovery.output);
   assert.ok(recovery.output.includes(preserved));
   assert.equal(read(join(home, preserved, 'note.log')), 'mine');
@@ -268,13 +356,13 @@ test('an existing checkout without its ledger is diagnosed, not reported as abse
 test('one update from the installed CLI includes a newly declared client without running the downloaded CLI', t => {
   const { home, repo, root, state, publish, ok, run } = fixture(t);
   ok('install');
-  const entry = join(root, 'bin/skill-shelf.mjs');
+  const entry = join(root, 'bin/atelier.mjs');
   mkdir(join(home, '.example'));
-  const layout = join(repo, 'shelf/install-layout.json');
+  const layout = join(repo, 'atelier/install-layout.json');
   const rules = json(layout);
   rules.clients = [{ name: 'Example', binary: 'example', directory: '.example' }];
   write(layout, encode(rules));
-  write(join(repo, 'bin/skill-shelf.mjs'), 'throw new Error("unexpected execution");\n');
+  write(join(repo, 'bin/atelier.mjs'), 'throw new Error("unexpected execution");\n');
   publish();
   ok('update', { entry });
   const path = join(home, '.example/skills/demo');
@@ -344,7 +432,7 @@ test('changed, missing and occupied backups stay pending until a safe uninstall 
     assert.ok(result.output.includes(missing.backup));
     assert.equal(read(state), before);
   }
-  const entry = join(root, 'bin/skill-shelf.mjs');
+  const entry = join(root, 'bin/atelier.mjs');
   for (const command of ['uninstall', 'status', 'uninstall']) {
     const result = run(command, { entry });
     assert.equal(result.status, 1, result.output);

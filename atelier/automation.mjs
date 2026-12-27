@@ -38,11 +38,11 @@ function publish() {
   const [inventory, report, outcome] = process.argv.slice(2);
   const summary = read(report).replaceAll('@', '＠').slice(0, 12000);
   if (exists(inventory)) {
-    issue('Skill Shelf · 新增候选技能', body =>
-      newCandidates(json(inventory), json('catalog.json'), json('shelf.lock.json'), body));
+    issue('Atelier · 新增候选技能', body =>
+      newCandidates(json(inventory), json('catalog.json'), json('atelier.lock.json'), body));
   }
   if (outcome !== 'success') {
-    issue('Skill Shelf · 上游同步需要检查', body =>
+    issue('Atelier · 上游同步需要检查', body =>
       body.includes(summary) ? [] : ['同步已停止，请核对脚本、依赖及上游状态。', summary]);
     process.exitCode = 1;
     return;
@@ -63,7 +63,7 @@ function changeKey(cwd, base, tree) {
 }
 
 function message(key) {
-  return subject + '\n\nSkill-Shelf-Update: ' + key;
+  return subject + '\n\nAtelier-Update: ' + key;
 }
 
 function inspectBranch(cwd, remote, reviews, proposed) {
@@ -77,13 +77,13 @@ function inspectBranch(cwd, remote, reviews, proposed) {
   }
   const key = changeKey(cwd, parent, tree);
   const legacy = body === subject && (key === proposed || reviews.some(pr =>
-    pr.headRefOid === remote && pr.body.includes(`<!-- shelf-tree ${tree} -->`)));
+    pr.headRefOid === remote && pr.body.includes(`<!-- atelier-tree ${tree} -->`)));
   if (!key || (!legacy && body !== message(key))) throw new Error('无法核实更新分支内容，保留远端提交。');
   return key;
 }
 
 function markedBody(text) {
-  return text + '\n<!-- shelf-body ' + digest(text) + ' -->';
+  return text + '\n<!-- atelier-body ' + digest(text) + ' -->';
 }
 
 function managedText(pr) {
@@ -95,7 +95,7 @@ function managedText(pr) {
 
 function review(cwd, summary) {
   const roles = git(cwd, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...rolePaths);
-  git(cwd, 'add', '-A', '--', 'skills', 'licenses', ':(glob)upstream/**', 'shelf.lock.json',
+  git(cwd, 'add', '-A', '--', 'skills', 'licenses', ':(glob)upstream/**', 'atelier.lock.json',
     '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', ...roles.split('\0').filter(Boolean));
   const tree = git(cwd, 'write-tree');
   const key = changeKey(cwd, 'HEAD', tree);
@@ -112,13 +112,13 @@ function review(cwd, summary) {
   const remote = git(cwd, 'ls-remote', '--heads', 'origin', ref).split(/\s/)[0];
   if (current && (!remote || current.headRefOid !== remote)) throw new Error('PR 与远端分支不一致，请稍后重试。');
   const published = remote && inspectBranch(cwd, remote, reviews, key);
-  const marker = `<!-- shelf-change ${key} -->`;
-  const matches = pr => pr.body.includes(marker) || pr.body.includes(`<!-- shelf-tree ${tree} -->`);
+  const marker = `<!-- atelier-change ${key} -->`;
+  const matches = pr => pr.body.includes(marker) || pr.body.includes(`<!-- atelier-tree ${tree} -->`);
   if (key && (current ? published === key && matches(current) : reviews.some(matches))) return;
   const previous = current && managedText(current);
   if (!key) {
     // A withdrawal should not count as a maintainer declining this change.
-    const withdrawn = previous.replace(/<!-- shelf-(tree|change) [a-f0-9]+ -->$/, '<!-- shelf-withdrawn -->');
+    const withdrawn = previous.replace(/<!-- atelier-(tree|change) [a-f0-9]+ -->$/, '<!-- atelier-withdrawn -->');
     if (withdrawn !== previous) gh('pr', 'edit', String(current.number), '--body', markedBody(withdrawn));
     gh('pr', 'close', String(current.number), '--comment', '上游与主分支已无差异，关闭本次自动审核。');
     return;
@@ -127,7 +127,7 @@ function review(cwd, summary) {
     git(cwd, '-c', 'user.name=' + bot, '-c', 'user.email=' + email, 'commit', '-m', message(key));
     git(cwd, 'push', `--force-with-lease=${ref}:${remote}`, 'origin', 'HEAD:' + ref);
   }
-  const body = markedBody(`请核对 Files changed，合并后可在本机运行 \`skill-shelf update\`。\n\n${summary}\n\n${marker}`);
+  const body = markedBody(`请核对 Files changed，合并后可在本机运行 \`atelier update\`。\n\n${summary}\n\n${marker}`);
   if (current) gh('pr', 'edit', String(current.number), '--body', body);
   else gh('pr', 'create', '--head', branch, '--base', 'main', '--title', '更新已收录的上游技能', '--body', body);
 }

@@ -3,10 +3,10 @@ import { parseArgs } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { check, findRepo } from '../shelf/common.mjs';
-import { install } from '../shelf/install.mjs';
+import { check, findRepo } from '../atelier/common.mjs';
+import { install } from '../atelier/install.mjs';
 
-const help = `Skill Shelf · 精选技能管理
+const help = `Atelier · 精选技能管理
 
 在开发仓库中运行
   select                   交互式勾选、预览并同步
@@ -15,7 +15,7 @@ const help = `Skill Shelf · 精选技能管理
   info 来源/原名           查看依赖、脚本与用途
   add 来源/原名 ...        新增并同步
   remove 来源/原名 ...     移除并同步
-  sync                     按 shelf.yaml 同步
+  sync                     按 atelier.yaml 同步
 
 在任意目录运行
   install                  安装独立共享版，迁移相同内容
@@ -57,14 +57,14 @@ async function main() {
     return install(command, options);
   }
   const root = findRepo(process.cwd());
-  const { listSkills, manage } = await import('../shelf/sync.mjs');
+  const { listSkills, manage } = await import('../atelier/sync.mjs');
   if (command === 'list') return listSkills(root || dirname(dirname(fileURLToPath(import.meta.url))));
-  check(['select', 'search', 'info', 'add', 'remove', 'sync'].includes(command), '未知命令。请查看 skill-shelf --help');
-  check(root && root !== join(homedir(), '.skill-shelf'), '请在独立开发仓库执行，并先运行 npm ci --ignore-scripts');
+  check(['select', 'search', 'info', 'add', 'remove', 'sync'].includes(command), '未知命令。请查看 atelier --help');
+  check(root && root !== join(homedir(), '.atelier'), '请在独立开发仓库执行，并先运行 npm ci --ignore-scripts');
   return manage(root, command, args, options);
 }
 
 main().catch(error => {
-  console.error('Skill Shelf · ' + error.message);
+  console.error('Atelier · ' + error.message);
   process.exitCode = 1;
 });

@@ -5,13 +5,13 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
-import { manage } from '../shelf/sync.mjs';
-import { config } from '../shelf/catalog.mjs';
-import { directoryLink } from '../shelf/install.mjs';
-import { newCandidates } from '../shelf/automation.mjs';
-import { read, write, json, exists, remove, git, fingerprint, mkdir, files } from '../shelf/common.mjs';
+import { manage } from '../atelier/sync.mjs';
+import { config } from '../atelier/catalog.mjs';
+import { directoryLink } from '../atelier/install.mjs';
+import { newCandidates } from '../atelier/automation.mjs';
+import { read, write, json, exists, remove, git, fingerprint, mkdir, files } from '../atelier/common.mjs';
 
-const cli = resolve('bin/skill-shelf.mjs');
+const cli = resolve('bin/atelier.mjs');
 const skill = (name, body = '') => `---\nname: ${name}\ndescription: Example\n---\n${body}\n`;
 
 function commit(path) {
@@ -32,11 +32,11 @@ function fixture(t) {
   const dev = join(base, 'dev');
   const mirrors = join(base, 'inputs');
   const home = join(base, 'home');
-  const release = join(home, '.skill-shelf');
+  const release = join(home, '.atelier');
   const root = join(home, '.agents/skills');
   const file = name => join(dev, name);
   const source = (repo, name) => join(mirrors, repo, 'skills', name);
-  for (const dir of ['bin', 'shelf', '.agents', '.codex-plugin', '.claude-plugin']) {
+  for (const dir of ['bin', 'atelier', '.agents', '.codex-plugin', '.claude-plugin']) {
     copyFixture(dir, file(dir));
   }
   git(dev, 'init', '-b', 'main');
@@ -54,7 +54,7 @@ function fixture(t) {
   write(join(source('matt', 'script'), 'SKILL.md'), skill('script'));
   write(join(source('matt', 'script'), 'test.sh'), 'touch SHOULD_NEVER_RUN\n');
   for (const repo of Object.keys(sources)) commit(join(mirrors, repo));
-  write(file('shelf.yaml'), JSON.stringify({ sources }));
+  write(file('atelier.yaml'), JSON.stringify({ sources }));
   function run(...args) {
     const result = spawnSync(process.execPath, [cli, ...args, '--home', home, '--mirrors', mirrors, '--from', dev],
       { cwd: dev, encoding: 'utf8', timeout: 30000 });
@@ -90,10 +90,16 @@ test('spec and inventory agree with the two plugin manifests', () => {
   assert.ok(current.sources);
   const manifest = json('.codex-plugin/plugin.json');
   assert.deepEqual(manifest, json('.claude-plugin/plugin.json'));
+  assert.equal(manifest.name, 'atelier');
+  assert.equal(manifest.repository, 'https://github.com/kangweihao0321/atelier');
+  assert.equal(json('package.json').name, manifest.name);
+  assert.deepEqual(json('package.json').bin, { atelier: 'bin/atelier.mjs' });
+  assert.ok(exists('bin/atelier.mjs'));
   for (const path of ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json']) {
+    assert.equal(json(path).name, manifest.name);
     assert.equal(json(path).plugins[0].name, manifest.name);
   }
-  const records = json('shelf.lock.json');
+  const records = json('atelier.lock.json');
   assert.deepEqual(new Set(Object.keys(records)), current.selected);
   if (current.bundled) {
     assert.equal(fingerprint('upstream/pstack'), json('upstream/pstack.lock.json').content);
@@ -112,9 +118,9 @@ test('search, info, add, edit YAML, sync, list, remove and rename references', t
   fail(/缺少必需项/, 'add', 'matt/reader', '-y');
   ok('add', 'matt/tdd', 'matt/reader');
   assert.equal(read(file('skills/tdd/docs/ref.md')), 'Reference\n');
-  const settings = parse(read(file('shelf.yaml')));
+  const settings = parse(read(file('atelier.yaml')));
   settings.sources.pstack.include.push('tdd');
-  write(file('shelf.yaml'), JSON.stringify(settings));
+  write(file('atelier.yaml'), JSON.stringify(settings));
   assert.match(ok('sync', '--dry-run'), /改名/);
   assert.ok(exists(file('skills/tdd')));
   ok('sync');
@@ -239,9 +245,9 @@ test('new candidates only, no duplicate reports on a second run', () => {
 
 test('all uses reviewed inventory, permits explicit additions and tracks exclusions', t => {
   const { file, ok, fail, source, mirrors } = fixture(t);
-  const settings = parse(read(file('shelf.yaml')));
+  const settings = parse(read(file('atelier.yaml')));
   settings.sources.pstack = { repository: 'example/pstack', path: 'skills', mode: 'all', exclude: [] };
-  write(file('shelf.yaml'), JSON.stringify(settings));
+  write(file('atelier.yaml'), JSON.stringify(settings));
   fail(/catalog.json/, 'sync', '-y');
   write(file('catalog.json'), '["pstack/tdd"]');
   write(join(source('pstack', 'later'), 'SKILL.md'), skill('later'));
@@ -252,19 +258,19 @@ test('all uses reviewed inventory, permits explicit additions and tracks exclusi
   ok('add', 'pstack/later');
   assert.deepEqual(json(file('catalog.json')), ['pstack/later', 'pstack/tdd']);
   ok('remove', 'pstack/tdd');
-  assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, ['tdd']);
+  assert.deepEqual(parse(read(file('atelier.yaml'))).sources.pstack.exclude, ['tdd']);
   assert.ok(!exists(file('skills/tdd')));
   assert.match(ok('sync'), /没有内容变化/);
   ok('add', 'pstack/tdd');
-  assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, []);
+  assert.deepEqual(parse(read(file('atelier.yaml'))).sources.pstack.exclude, []);
 });
 
 function bundleFixture(t) {
   const context = fixture(t);
   const { file, home, mirrors } = context;
-  const settings = parse(read(file('shelf.yaml')));
+  const settings = parse(read(file('atelier.yaml')));
   settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] };
-  write(file('shelf.yaml'), JSON.stringify(settings));
+  write(file('atelier.yaml'), JSON.stringify(settings));
   const names = ['poteto-mode', 'poteto-help', 'setup-pstack', 'no-comments'];
   write(file('catalog.json'), JSON.stringify(names.map(name => 'pstack/' + name)));
   const repo = join(mirrors, 'pstack');
@@ -313,22 +319,22 @@ test('removed optional skills stay unavailable in help and playbooks until expli
 
 test('configuration-only preview names the changed selection and preserves the plugin version', async t => {
   const { dev, file, mirrors, ok } = fixture(t);
-  const settings = parse(read(file('shelf.yaml')));
+  const settings = parse(read(file('atelier.yaml')));
   settings.sources.pstack = { repository: 'example/pstack', path: 'skills', mode: 'all', exclude: [] };
   write(file('catalog.json'), '["pstack/tdd"]');
-  write(file('shelf.yaml'), JSON.stringify(settings));
+  write(file('atelier.yaml'), JSON.stringify(settings));
   ok('sync');
   const version = json(file('.claude-plugin/plugin.json')).version;
   settings.sources.pstack.exclude.push('tdd');
   const pending = JSON.stringify(settings);
-  write(file('shelf.yaml'), pending);
+  write(file('atelier.yaml'), pending);
   const preview = ok('add', 'pstack/tdd', '--dry-run');
-  assert.match(preview, /shelf.yaml.*pstack.exclude.*移除.*tdd/);
+  assert.match(preview, /atelier.yaml.*pstack.exclude.*移除.*tdd/);
   assert.doesNotMatch(preview, /没有内容变化/);
   await manage(dev, 'add', ['pstack/tdd'], { mirrors }, async () => false);
-  assert.equal(read(file('shelf.yaml')), pending);
-  assert.match(ok('add', 'pstack/tdd'), /shelf.yaml.*pstack.exclude/);
-  assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, []);
+  assert.equal(read(file('atelier.yaml')), pending);
+  assert.match(ok('add', 'pstack/tdd'), /atelier.yaml.*pstack.exclude/);
+  assert.deepEqual(parse(read(file('atelier.yaml'))).sources.pstack.exclude, []);
   assert.equal(json(file('.claude-plugin/plugin.json')).version, version);
 });
 
@@ -341,14 +347,14 @@ test('renamed mandatory calls still block offline removal and a full sync', t =>
   commit(join(mirrors, 'matt'));
   ok('add', 'pstack/unslop', 'matt/unslop');
   assert.match(read(file('skills/poteto-mode/SKILL.md')), /\*\*pstack-unslop\*\*/);
-  const before = read(file('shelf.lock.json'));
+  const before = read(file('atelier.lock.json'));
   const missing = /poteto-mode 缺少必需项 pstack\/unslop/;
   fail(missing, 'remove', 'pstack/unslop', '--yes');
-  const settings = parse(read(file('shelf.yaml')));
+  const settings = parse(read(file('atelier.yaml')));
   settings.sources.pstack.exclude = ['unslop'];
-  write(file('shelf.yaml'), JSON.stringify(settings));
+  write(file('atelier.yaml'), JSON.stringify(settings));
   fail(missing, 'sync', '--yes');
-  assert.equal(read(file('shelf.lock.json')), before);
+  assert.equal(read(file('atelier.lock.json')), before);
 });
 
 test('shared and native role entries follow their owners across removal, rollback and restoration', async t => {
@@ -414,14 +420,14 @@ test('official pstack resources follow selected capabilities in either selection
   write(join(pack, 'skills/tdd/SKILL.md'), skill('tdd'));
   commit(repo);
   ok('sync');
-  const lock = read(file('shelf.lock.json'));
+  const lock = read(file('atelier.lock.json'));
   const resources = file('upstream/pstack.lock.json');
   const bundle = read(resources);
-  const settings = parse(read(file('shelf.yaml')));
+  const settings = parse(read(file('atelier.yaml')));
   settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'select', include: names };
-  write(file('shelf.yaml'), JSON.stringify(settings));
+  write(file('atelier.yaml'), JSON.stringify(settings));
   assert.match(ok('sync'), /没有内容变化/);
-  assert.equal(read(file('shelf.lock.json')), lock);
+  assert.equal(read(file('atelier.lock.json')), lock);
   assert.equal(read(resources), bundle);
   ok('add', 'pstack/tdd');
   ok('remove', ...names.map(name => 'pstack/' + name));
@@ -480,7 +486,7 @@ test('files added during confirmation survive and a second writer cannot interfe
   const { prepare, dev, mirrors, file } = fixture(t);
   prepare();
   const target = file('skills/tdd/my-notes.txt');
-  const original = read(file('shelf.yaml'));
+  const original = read(file('atelier.yaml'));
   let rejected = false;
   const confirm = async () => {
     const other = spawnSync(process.execPath, [cli, 'remove', 'matt/tdd', '--mirrors', mirrors, '--yes'],
@@ -492,20 +498,20 @@ test('files added during confirmation survive and a second writer cannot interfe
   await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors }, confirm), /预览后/);
   assert.ok(rejected);
   assert.equal(read(target), 'keep me');
-  assert.equal(read(file('shelf.yaml')), original);
+  assert.equal(read(file('atelier.yaml')), original);
 });
 
 test('a changed manifest or staged file invalidates the preview', async t => {
   const { prepare, dev, mirrors, file, ok } = fixture(t);
   prepare();
-  const original = read(file('shelf.yaml'));
+  const original = read(file('atelier.yaml'));
   await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors }, async () => {
-    write(file('shelf.yaml'), original + '\n');
+    write(file('atelier.yaml'), original + '\n');
     return true;
   }), /预览后/);
-  assert.equal(read(file('shelf.yaml')), original + '\n');
+  assert.equal(read(file('atelier.yaml')), original + '\n');
   await assert.rejects(manage(dev, 'add', ['matt/reader'], { mirrors }, async () => {
-    const stage = fs.readdirSync(dev).find(path => path.startsWith('.shelf-stage-'));
+    const stage = fs.readdirSync(dev).find(path => path.startsWith('.atelier-stage-'));
     write(file(stage + '/skills/reader/late.txt'), 'modified');
     return true;
   }), /预览后/);
@@ -516,18 +522,18 @@ test('a changed manifest or staged file invalidates the preview', async t => {
 test('adding, renaming and removing do not pull unrelated updates, even if upstream no longer exists', t => {
   const { ok, dev, file, mirrors, source } = fixture(t);
   ok('add', 'matt/tdd', 'matt/reader');
-  const initial = json(file('shelf.lock.json'));
+  const initial = json(file('atelier.lock.json'));
   write(join(source('matt', 'reader'), 'new.txt'), 'unreviewed');
   write(join(source('matt', 'tdd'), 'new.txt'), 'unreviewed');
   commit(join(mirrors, 'matt'));
   ok('add', 'pstack/tdd');
-  assert.equal(json(file('shelf.lock.json'))['matt/tdd'].revision, initial['matt/tdd'].revision);
+  assert.equal(json(file('atelier.lock.json'))['matt/tdd'].revision, initial['matt/tdd'].revision);
   assert.ok(!exists(file('skills/matt-tdd/new.txt')));
   assert.ok(!exists(file('skills/reader/new.txt')));
   assert.match(read(file('skills/reader/SKILL.md')), /\/matt-tdd/);
   fs.renameSync(mirrors, join(dev, 'offline'));
   ok('remove', 'pstack/tdd');
-  assert.deepEqual(json(file('shelf.lock.json')), initial);
+  assert.deepEqual(json(file('atelier.lock.json')), initial);
   fs.renameSync(join(dev, 'offline'), mirrors);
   ok('sync');
   assert.equal(read(file('skills/reader/new.txt')), 'unreviewed');
@@ -559,7 +565,7 @@ test('a failed sync restores already replaced entries and keeps rollback materia
   const rename = fs.renameSync;
   let occupied = false;
   fs.renameSync = (from, to) => {
-    if (from === file('shelf.lock.json')) {
+    if (from === file('atelier.lock.json')) {
       if (occupied) write(join(skill, 'user.txt'), 'keep');
       throw new Error('simulated write failure');
     }
@@ -570,7 +576,7 @@ test('a failed sync restores already replaced entries and keeps rollback materia
     assert.equal(fingerprint(skill), original);
     occupied = true;
     await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /保留恢复材料/);
-    const backup = fs.readdirSync(dev).find(name => name.startsWith('.shelf-rollback-'));
+    const backup = fs.readdirSync(dev).find(name => name.startsWith('.atelier-rollback-'));
     assert.equal(fingerprint(join(dev, backup, 'skills/tdd')), original);
     assert.equal(read(join(skill, 'user.txt')), 'keep');
     await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /上次同步尚未恢复/);

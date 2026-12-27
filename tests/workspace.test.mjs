@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { exists, git, json, mkdir, read, remove, write } from '../shelf/common.mjs';
-import { bundleFiles } from '../shelf/pstack-rules.mjs';
-import { manage } from '../shelf/sync.mjs';
-import { manifests, withWriter } from '../shelf/workspace.mjs';
+import { exists, git, json, mkdir, read, remove, write } from '../atelier/common.mjs';
+import { bundleFiles } from '../atelier/pstack-rules.mjs';
+import { manage } from '../atelier/sync.mjs';
+import { manifests, withWriter } from '../atelier/workspace.mjs';
 
 function workspace(t) {
-  const base = fs.mkdtempSync(join(tmpdir(), 'shelf workspace-'));
+  const base = fs.mkdtempSync(join(tmpdir(), 'atelier workspace-'));
   t.after(() => remove(base));
   const dev = join(base, 'dev');
   mkdir(dev);
@@ -37,7 +37,7 @@ test('catalog queries skip local skill content and rejected removals stage no co
   const { dev, mirrors } = workspace(t);
   upstream(mirrors, 'matt', { reader: '[test](../tdd/SKILL.md)', tdd: 'testing', other: 'extra' });
   const sources = { matt: { repository: 'example/matt', path: 'skills', include: ['reader', 'tdd', 'other'] } };
-  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'atelier.yaml'), JSON.stringify({ sources }));
   for (const path of manifests) write(join(dev, path), '{"version":"1.0.0"}');
   await manage(dev, 'sync', [], { mirrors, yes: true });
   const local = join(dev, 'skills/tdd/SKILL.md');
@@ -63,7 +63,7 @@ test('a concurrent note survives rollback alongside the original skill', async t
     matt: { repository: 'example/matt', path: 'skills', include: [] }
   };
   for (const path of manifests) write(join(dev, path), '{"version":"1.0.0"}');
-  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'atelier.yaml'), JSON.stringify({ sources }));
   write(join(dev, 'catalog.json'), '["pstack/poteto-mode", "pstack/tdd"]');
   const options = { mirrors, yes: true };
   await manage(dev, 'sync', [], options);
@@ -95,7 +95,7 @@ test('a concurrent note survives rollback alongside the original skill', async t
 test('changes to skill permissions invalidate the preview', async t => {
   const { dev, mirrors } = workspace(t);
   const sources = { matt: { repository: 'example/matt', path: 'skills', include: ['tdd'] } };
-  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'atelier.yaml'), JSON.stringify({ sources }));
   upstream(mirrors, 'matt', { tdd: 'first' });
   await manage(dev, 'sync', [], { mirrors, yes: true });
   for (const path of manifests) write(join(dev, path), '{"version":"1.0.0"}');
@@ -117,7 +117,7 @@ test('changes to skill permissions invalidate the preview', async t => {
 
 test('a retry can take an empty lock but cannot interrupt its new owner', async t => {
   const { dev } = workspace(t);
-  const lock = join(dev, '.shelf-sync-lock');
+  const lock = join(dev, '.atelier-sync-lock');
   mkdir(lock);
   await withWriter(dev, async () => {
     await assert.rejects(withWriter(dev, assert.fail), /正在同步/);
@@ -127,7 +127,7 @@ test('a retry can take an empty lock but cannot interrupt its new owner', async 
 
 test('a writer finishing after a retry leaves the new lock intact', async t => {
   const { dev } = workspace(t);
-  const lock = join(dev, '.shelf-sync-lock');
+  const lock = join(dev, '.atelier-sync-lock');
   const next = join(lock, process.pid + '-abcd');
   const unlink = fs.unlinkSync;
   t.mock.method(fs, 'unlinkSync', path => {
@@ -141,9 +141,9 @@ test('a writer finishing after a retry leaves the new lock intact', async t => {
 function inventoryFixture(t) {
   const { base, dev, mirrors } = workspace(t);
   const sources = { matt: { repository: 'example/matt', path: 'skills', include: [] } };
-  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'atelier.yaml'), JSON.stringify({ sources }));
   upstream(mirrors, 'matt', { tdd: 'candidate' });
-  const cli = resolve('bin/skill-shelf.mjs');
+  const cli = resolve('bin/atelier.mjs');
   function run(path, mode = '--dry-run') {
     const result = spawnSync(process.execPath,
       [cli, 'sync', mode, '--mirrors', mirrors, '--inventory', path], { cwd: dev, encoding: 'utf8' });
@@ -171,7 +171,7 @@ test('a preview cannot create files anywhere inside the workspace', t => {
   const result = run(output);
   assert.equal(result.status, 1, result.stdout);
   assert.ok(!exists(dirname(output)));
-  const manifest = join(dev, 'shelf.yaml');
+  const manifest = join(dev, 'atelier.yaml');
   const original = read(manifest);
   assert.equal(run(manifest).status, 1);
   assert.equal(read(manifest), original);
@@ -231,13 +231,13 @@ test('only the bundled source gets the pstack adapter, including when the publis
     matt: { repository: 'example/matt', path: 'skills', include: ['arena'] }
   };
   for (const path of manifests) write(join(dev, path), '{"version":"1.0.0"}');
-  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'atelier.yaml'), JSON.stringify({ sources }));
   write(join(dev, 'catalog.json'), '["pstack/arena"]');
   const options = { mirrors, yes: true };
   await manage(dev, 'sync', [], options);
   const installed = name => read(join(dev, 'skills', name, 'SKILL.md'));
   const adapted = installed('pstack-arena');
-  assert.equal(adapted.match(/^> Skill Shelf:/gm)?.length, 1);
+  assert.equal(adapted.match(/^> Atelier:/gm)?.length, 1);
   assert.ok(adapted.includes('../../upstream/pstack/docs/guide/README.md'));
   assert.ok(installed('matt-arena').endsWith(body + '\n'));
   assert.doesNotMatch(installed('matt-arena'), /adapters\/pstack/);
@@ -252,7 +252,7 @@ test('identical scripts in a bundle and a skill require independent approval and
   upstream(mirrors, 'pstack', { sample: 'body', arena: 'requires adapter' }, 'pstack');
   const repo = join(mirrors, 'pstack');
   const sources = { pstack: { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] } };
-  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(dev, 'atelier.yaml'), JSON.stringify({ sources }));
   write(join(dev, 'catalog.json'), '["pstack/sample","pstack/arena"]');
   const contents = '#!/bin/sh\nexit 42\n';
   for (const base of ['pstack', 'pstack/skills/sample']) write(join(repo, base, 'scripts/check'), contents);
@@ -265,9 +265,9 @@ test('identical scripts in a bundle and a skill require independent approval and
   assert.equal(prompts.length, 2);
   assert.match(prompts[0], /pstack 配套/);
   assert.match(prompts[1], /pstack\/sample/);
-  for (const path of ['upstream', 'skills', 'shelf.lock.json']) assert.ok(!exists(join(dev, path)));
+  for (const path of ['upstream', 'skills', 'atelier.lock.json']) assert.ok(!exists(join(dev, path)));
   await run(async () => true);
-  const lock = json(join(dev, 'shelf.lock.json'));
+  const lock = json(join(dev, 'atelier.lock.json'));
   const pack = json(join(dev, 'upstream/pstack.lock.json'));
   assert.deepEqual(Object.keys(pack.scripts), ['scripts/check']);
   assert.deepEqual(pack.scripts, lock['pstack/sample'].scripts);

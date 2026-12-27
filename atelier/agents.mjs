@@ -75,9 +75,9 @@ export function discoverAgents(home, isolated, clients, recordedDirectories = ne
   // Inspect only our plugin identifier. Never print the contents of client settings.
   const plugins = [];
   const toml = join(codex, 'config.toml');
-  if (exists(toml) && /\[plugins\.["']skill-shelf@skill-shelf["']\][^\[]*enabled\s*=\s*true/.test(read(toml))) plugins.push('Codex');
+  if (exists(toml) && /\[plugins\.["'](?:atelier@atelier|skill-shelf@skill-shelf)["']\][^\[]*enabled\s*=\s*true/.test(read(toml))) plugins.push('Codex');
   const preferences = join(claude, 'settings.json');
-  if (exists(preferences) && /"skill-shelf@skill-shelf"\s*:\s*true/.test(read(preferences))) plugins.push('Claude Code');
+  if (exists(preferences) && /"(?:atelier@atelier|skill-shelf@skill-shelf)"\s*:\s*true/.test(read(preferences))) plugins.push('Claude Code');
   const locations = new Map();
   const dangling = new Set();
   for (const path of [...roots, ...legacy.keys()]) {

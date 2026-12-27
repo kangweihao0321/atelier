@@ -73,7 +73,7 @@ export function adaptEntry(item, folder) {
   check(header, '无法识别技能头部 ' + item.id);
   const note = [
     '',
-    `> Skill Shelf: On Codex, Claude Code or Antigravity, first read [the client adapter](../../${adapterPath}) relative to this real file (resolve directory links). In a shared installation that file is ~/.skill-shelf/${adapterPath}. Apply its tool, path and permission mappings to the upstream instructions below.`,
+    `> Atelier: On Codex, Claude Code or Antigravity, first read [the client adapter](../../${adapterPath}) relative to this real file (resolve directory links). In a shared installation that file is ~/.atelier/${adapterPath}. Apply its tool, path and permission mappings to the upstream instructions below.`,
     ''
   ].join('\n');
   const body = original.slice(header[0].length)

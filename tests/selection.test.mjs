@@ -6,13 +6,13 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
-import { git, json, read, remove, write } from '../shelf/common.mjs';
+import { git, json, read, remove, write } from '../atelier/common.mjs';
 
-const cli = resolve('bin/skill-shelf.mjs');
+const cli = resolve('bin/atelier.mjs');
 const guide = [
-  'Call /teach, $tdd, /skill-shelf:tdd, **tdd** or "teach".',
+  'Call /teach, $tdd, /atelier:tdd, **tdd** or "teach".',
   'Use `tdd` skill. Use `teach` skill.',
-  'Read `../tdd/SKILL.md` and `/skill-shelf:teach`.',
+  'Read `../tdd/SKILL.md` and `/atelier:teach`.',
   '[teach](../teach/SKILL.md) and [test](../tdd/SKILL.md)',
   'Do you teach tdd? See https://example.com/teach.'
 ].join('\n');
@@ -24,7 +24,7 @@ function commit(directory) {
 }
 
 function fixture(t) {
-  const root = fs.mkdtempSync(join(tmpdir(), 'shelf-selection-'));
+  const root = fs.mkdtempSync(join(tmpdir(), 'atelier-selection-'));
   t.after(() => remove(root));
   const mirrors = join(root, 'mirrors');
   const sources = {};
@@ -41,7 +41,7 @@ function fixture(t) {
     git(repo, 'init', '-b', 'main');
     commit(repo);
   }
-  write(join(root, 'shelf.yaml'), JSON.stringify({ sources }));
+  write(join(root, 'atelier.yaml'), JSON.stringify({ sources }));
   for (const client of ['codex', 'claude']) {
     write(join(root, '.' + client + '-plugin/plugin.json'), '{"version":"1.0.0"}');
   }
@@ -62,7 +62,7 @@ function fixture(t) {
   }
   run('sync');
   const calls = source => read(join(root, 'skills', source + '-guide', 'calls.md'));
-  const lock = () => json(join(root, 'shelf.lock.json'));
+  const lock = () => json(join(root, 'atelier.lock.json'));
   return { root, mirrors, run, calls, lock };
 }
 
@@ -83,7 +83,7 @@ for (const [removed, kept] of [['pstack', 'matt'], ['matt', 'pstack']]) {
     }
     assert.match(missing, /未收录/);
     assert.doesNotMatch(missing, /\]\(\.\.\//);
-    assert.doesNotMatch(missing, /(?:^|\s)[/$](?:skill-shelf:)?(?:tdd|teach)|\.\.\/(?:tdd|teach)\/|\*\*tdd\*\*|"teach"/);
+    assert.doesNotMatch(missing, /(?:^|\s)[/$](?:atelier:)?(?:tdd|teach)|\.\.\/(?:tdd|teach)\/|\*\*tdd\*\*|"teach"/);
     assert.ok(missing.endsWith('Do you teach tdd? See https://example.com/teach.'));
     assert.equal(calls(kept), guide);
     const afterRemoval = lock();
@@ -114,11 +114,11 @@ test('interactive, command and YAML selection preview the same approval as autom
   assert.match(add, /^\+ 新增 newcomer .*matt\/newcomer/);
   assert.match(add, /--approve-scripts [a-f0-9]{64}/);
   assert.equal(plan(run('select', ['--dry-run'], { input: '/newcomer\r \r' })), add);
-  const config = join(root, 'shelf.yaml');
+  const config = join(root, 'atelier.yaml');
   const settings = parse(read(config));
   settings.sources.matt.include.push('newcomer');
   write(config, JSON.stringify(settings));
-  const inventory = fs.mkdtempSync(join(tmpdir(), 'shelf-report-'));
+  const inventory = fs.mkdtempSync(join(tmpdir(), 'atelier-report-'));
   t.after(() => remove(inventory));
   const report = join(inventory, 'inventory.json');
   assert.equal(plan(run('sync', ['--dry-run', '--inventory', report])), add);

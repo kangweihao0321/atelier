@@ -1,9 +1,9 @@
 {
-  "name": "skill-shelf",
-  "interface": { "displayName": "Skill Shelf" },
+  "name": "atelier",
+  "interface": { "displayName": "Atelier" },
   "plugins": [
     {
-      "name": "skill-shelf",
+      "name": "atelier",
       "source": { "source": "local", "path": "./" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Productivity"

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ask, check, clone, encode, exists, fingerprint, git, json, mkdir, official, read, validName, write } from './common.mjs';
 import { withInstallation } from './install-transaction.mjs';
@@ -11,17 +11,19 @@ import { verifiedBundle } from './pstack.mjs';
 
 const windows = process.platform === 'win32';
 
-function layout(options) {
+function layout(options, name = 'atelier') {
   const home = options.home ? resolve(options.home) : homedir();
-  const root = join(home, '.skill-shelf');
-  const stateDir = join(home, '.local/state/skill-shelf');
+  const root = join(home, '.' + name);
+  const stateDir = join(home, '.local/state', name);
+  const config = join(home, '.config', name);
   const stateFile = join(stateDir, 'install.json');
-  const launcher = join(home, '.local/bin', windows ? 'skill-shelf.cmd' : 'skill-shelf');
-  const entry = join(root, 'bin/skill-shelf.mjs');
+  const launcher = join(home, '.local/bin', windows ? name + '.cmd' : name);
+  const entry = join(root, 'bin', name + '.mjs');
   const state = json(stateFile, { links: [], backups: [] });
   check(state.schemaVersion === undefined || state.schemaVersion === defaultLayout.schemaVersion,
     '无法识别安装记录，请使用最新版本的启动器 ' + stateFile);
-  return { home, root, stateDir, stateFile, launcher, entry, state, managed: state.links, isolated: !!options.home };
+  return { home, root, stateDir, config, stateFile, launcher, entry, state, managed: state.links, isolated: !!options.home,
+    moduleName: name === 'atelier' ? name : 'shelf' };
 }
 
 function linkTarget(path) {
@@ -66,7 +68,7 @@ export function directoryLink(target, path, platform = process.platform, symlink
 const metadata = name => ['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(basename(name));
 const managedFile = name => !metadata(name);
 
-function inspectRelease(root, installed) {
+function inspectRelease(root, installed, records) {
   const include = installed ? managedFile : undefined;
   const skills = join(root, 'skills');
   const names = exists(skills) ? fs.readdirSync(skills).filter(name => !name.startsWith('.') && !metadata(name)) : [];
@@ -78,7 +80,7 @@ function inspectRelease(root, installed) {
     const declared = read(file).match(/^name:\s*["']?([a-z0-9_-]+)["']?[ \t]*\r?$/m)?.[1];
     check(name === declared, `技能名称与目录不一致 ${name}`);
   }
-  for (const item of Object.values(json(join(root, 'shelf.lock.json'), {}))) {
+  for (const item of Object.values(records)) {
     check(names.includes(item.name) && fingerprint(join(skills, item.name), include) === item.content,
       '技能内容与记录不一致 ' + item.name);
   }
@@ -135,14 +137,15 @@ function verifiedBackups(backups) {
 }
 
 function installationRules(layout, release) {
-  const rules = json(join(release, 'shelf/install-layout.json'), defaultLayout);
+  const rules = json(join(release, layout.moduleName, 'install-layout.json'), defaultLayout);
+  const records = json(join(release, layout.moduleName + '.lock.json'));
   check(rules.schemaVersion === defaultLayout.schemaVersion && rules.roles &&
     typeof rules.roles === 'object' && !Array.isArray(rules.roles),
     '无法识别安装规则，请使用最新版启动器升级');
   const directories = new Set(layout.managed.filter(link => !link.role).map(link => dirname(link.path)));
   const agents = discoverAgents(layout.home, layout.isolated, rules.clients ?? defaultLayout.clients, directories);
   const entries = [];
-  const { names, bundle } = inspectRelease(release, release === layout.root);
+  const { names, bundle } = inspectRelease(release, release === layout.root, records ?? {});
   for (const name of names) {
     const incoming = join(release, 'skills', name);
     const target = join(layout.root, 'skills', name);
@@ -152,7 +155,7 @@ function installationRules(layout, release) {
     }
   }
   if (bundle) {
-    const records = json(join(release, 'shelf.lock.json'));
+    check(records, '缺少技能锁文件 ' + release);
     for (const [name, skill] of Object.entries(rules.roles)) {
       validName(name);
       const item = records['pstack/' + validName(skill)];
@@ -204,8 +207,8 @@ function planInstall(layout, { agents, entries, schemaVersion }, revision = layo
     for (const path of [link.path, ...legacy]) {
       if (!exists(path)) continue;
       const previous = active.get(path);
-      if (previous?.target === link.target && owned(previous)) {
-        if (path === link.path) connected = true;
+      if (previous && (layout.legacy || previous.target === link.target) && owned(previous)) {
+        if (!layout.legacy && path === link.path) connected = true;
         continue;
       }
       const digest = incoming && matchingDigest(path, incoming);
@@ -281,34 +284,59 @@ function verifyCheckout(root, revision) {
   }
 }
 
-function prepareRelease(source, staging, { root, state }) {
-  if (state.revision) {
+function prepareRelease(source, staging, { root, state, legacy }) {
+  if (state.revision && !legacy) {
     const head = git(root, 'ls-remote', '--exit-code', '--heads', '--', source, 'refs/heads/main');
     if (head === state.revision + '\trefs/heads/main') {
       return { directory: root, revision: state.revision };
     }
   }
   const revision = clone(source, staging);
-  check(exists(join(staging, 'bin/skill-shelf.mjs')), '缺少管理命令');
+  check(exists(join(staging, 'bin/atelier.mjs')), '缺少管理命令');
   git(staging, 'remote', 'set-url', 'origin', official);
   return { directory: staging, revision };
 }
 
+function verifyMigration({ legacy, managed, root, launcher, stateDir, config }) {
+  check(legacy.state.revision && !legacy.state.pending, '请先用旧版处理待恢复的备份');
+  check(fs.lstatSync(legacy.stateDir).isDirectory() && fs.lstatSync(legacy.stateFile).isFile() &&
+    launcherOwned(legacy), '请先核对旧版记录和命令入口 ' + legacy.stateFile);
+  for (const path of [root, stateDir, launcher]) check(!exists(path), '迁移目标已占用 ' + path);
+  if (exists(legacy.config)) {
+    check(fs.lstatSync(legacy.config).isDirectory() && !exists(config), '请先核对配置目录 ' + config);
+  }
+  for (const link of managed) {
+    check(link.target.startsWith(legacy.root + sep) && owned(link), '旧入口已改变，请核对 ' + link.path);
+  }
+  for (const { backup } of legacy.state.backups) {
+    check(resolve(backup).startsWith(join(legacy.stateDir, 'backups') + sep), '旧备份路径异常 ' + backup);
+  }
+}
+
 function applyRelease(layout, plan, staging, revision, uninstall, { move, create }) {
-  const { root, state, stateFile, entry, launcher } = layout;
+  const { root, state, stateFile, stateDir, entry, launcher, legacy } = layout;
   const retired = root + '.previous-' + randomUUID();
   const pending = [];
   function retire(path) {
-    const saved = path + '.shelf-old-' + randomUUID();
+    const saved = path + '.atelier-old-' + randomUUID();
     move(path, saved, { discard: true });
   }
   for (const link of layout.managed) {
     if (!plan.reuse.has(link.path) && owned(link)) retire(link.path);
   }
+  if (legacy) {
+    retire(legacy.launcher);
+    if (exists(legacy.config)) move(legacy.config, layout.config);
+    move(legacy.stateDir, stateDir);
+    plan.backups = verifiedBackups(plan.backups.map(item => ({
+      ...item, backup: join(stateDir, relative(legacy.stateDir, item.backup))
+    })));
+  }
   for (const item of plan.moves) move(item.path, item.backup);
   if (!uninstall) {
-    if (revision !== state.revision) {
-      if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
+    if (legacy || revision !== state.revision) {
+      const current = legacy?.root ?? root;
+      if (exists(current)) move(current, retired, { discard: true, checkout: state.revision });
       move(staging, root, { created: true, checkout: revision });
     }
     for (const link of plan.links) {
@@ -348,14 +376,29 @@ function applyRelease(layout, plan, staging, revision, uninstall, { move, create
 
 export async function install(command, options) {
   const home = options.home ? resolve(options.home) : homedir();
+  const legacyGuard = join(home, '.skill-shelf.installing');
+  check(!exists(legacyGuard), '请先完成旧版安装任务 ' + legacyGuard);
   if (command === 'status') {
-    check(!exists(join(home, '.skill-shelf.installing')), '安装正在进行或未完成，请在任务结束后运行 update');
+    check(!exists(join(home, '.atelier.installing')), '安装正在进行或未完成，请在任务结束后运行 update');
+    if (exists(layout(options, 'skill-shelf').stateFile)) return console.log('已检测到旧共享版，使用新版 update 迁移');
     return status(layout(options));
   }
   const message = await withInstallation(home, options.dryRun, verifyCheckout, async (staging, transaction) => {
     const paths = layout(options);
-    const { root, state } = paths;
     const uninstall = command === 'uninstall';
+    const legacy = layout(options, 'skill-shelf');
+    if (exists(legacy.stateFile)) {
+      check(!uninstall, '请用旧版卸载，或先使用新版 update 迁移');
+      paths.legacy = legacy;
+      paths.state = legacy.state;
+      paths.managed = legacy.managed;
+      verifyMigration(paths);
+      console.log('迁移共享版', legacy.root, '→', paths.root);
+      console.log('迁移备份和报告', legacy.stateDir, '→', paths.stateDir);
+      if (exists(legacy.config)) console.log('迁移配置', legacy.config, '→', paths.config);
+    }
+    const current = paths.legacy ?? paths;
+    const { root, state } = paths;
     if (uninstall && !state.revision && !state.backups.length) return console.log('尚未安装共享版');
     if (command === 'update') check(state.revision, '请先安装共享版');
     check(uninstall || !state.pending, '仍有待恢复的备份，请先执行 uninstall');
@@ -363,14 +406,15 @@ export async function install(command, options) {
       verifiedBackups(state.backups);
       throw new Error('旧备份缺少摘要，请先核对备份并执行 ' + (state.revision ? 'update' : 'install') + ' 建立基线');
     }
-    verifyExisting(paths);
+    verifyExisting(current);
     if (state.revision && !state.pending) {
-      paths.managed = checkRecordedLinks(state, installationRules(paths, root), command === 'update' && options.adoptLinks);
+      paths.managed = checkRecordedLinks(state, installationRules(current, current.root), command === 'update' && options.adoptLinks);
     }
     const release = uninstall ? null : prepareRelease(options.from || official, staging, paths);
     const revision = release?.revision;
     const target = uninstall ? null : installationRules(paths, release.directory);
     const plan = uninstall ? { reuse: new Set(), moves: [] } : planInstall(paths, target, revision);
+    if (paths.legacy) check(!plan.conflicts.length, plan.conflicts.join('\n'));
     if (uninstall) {
       console.log(`卸载 ${root} · ${state.links.length} 个托管入口 · 可恢复 ${state.backups.length} 个原目录`);
     } else {
@@ -387,7 +431,11 @@ export async function install(command, options) {
     if (!options.yes && !await ask(uninstall ? '确认卸载并恢复备份吗？' : '确认应用本机变更吗？')) {
       return console.log('已取消，原内容保留');
     }
-    verifyExisting(paths);
+    verifyExisting(current);
+    if (paths.legacy) {
+      check(!exists(legacyGuard), '旧版安装任务正在运行 ' + legacyGuard);
+      verifyMigration(paths);
+    }
     for (const item of plan.moves) {
       check(matchingDigest(item.path, join(release.directory, 'skills', basename(item.path))) === item.digest,
         '预览后原文件发生变化，已停止 ' + item.path);
@@ -395,7 +443,7 @@ export async function install(command, options) {
     if (!uninstall) {
       if (release.directory === staging) verifyCheckout(staging, revision);
       verifiedBackups(plan.backups);
-      mkdir(join(paths.stateDir, 'runtime'));
+      if (!paths.legacy) mkdir(join(paths.stateDir, 'runtime'));
     }
     const pending = applyRelease(paths, plan, staging, revision, uninstall, transaction);
     if (pending.length) return { pending };

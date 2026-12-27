@@ -1,10 +1,10 @@
 {
-  "name": "skill-shelf",
+  "name": "atelier",
   "owner": { "name": "kangweihao0321" },
   "metadata": { "description": "Reviewed skills for planning, engineering and writing." },
   "plugins": [
     {
-      "name": "skill-shelf",
+      "name": "atelier",
       "source": "./",
       "description": "A curated collection of skills for design, engineering and writing."
     }

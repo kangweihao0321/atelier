@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 
-export const project = 'kangweihao0321/skill-shelf';
+export const project = 'kangweihao0321/atelier';
 export const official = `https://github.com/${project}.git`;
 export const exists = path => Boolean(fs.lstatSync(path, { throwIfNoEntry: false }));
 export const read = path => fs.readFileSync(path, 'utf8');
@@ -67,7 +67,7 @@ export function fingerprint(root, include = () => true) {
 
 export function findRepo(start) {
   let current = resolve(start);
-  while (!exists(join(current, 'shelf.yaml'))) {
+  while (!exists(join(current, 'atelier.yaml'))) {
     if (dirname(current) === current) return null;
     current = dirname(current);
   }
