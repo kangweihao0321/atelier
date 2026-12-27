@@ -351,6 +351,55 @@ test('renamed mandatory calls still block offline removal and a full sync', t =>
   assert.equal(read(file('shelf.lock.json')), before);
 });
 
+test('shared and native role entries follow their owners across removal, rollback and restoration', async t => {
+  const { dev, file, mirrors, ok, home } = bundleFixture(t);
+  const active = file('agents/comment-sicko.md');
+  const other = file('agents/poteto-agent.md');
+  const personal = file('agents/mine.md');
+  const shared = join(home, '.claude/agents/comment-sicko.md');
+  const original = read(active);
+  write(personal, 'my own agent');
+  ok('sync');
+  commit(dev);
+  ok('install');
+  assert.equal(read(shared), original);
+  const args = ['remove', 'pstack/no-comments'];
+  assert.match(ok(...args, '--dry-run'), /停用.*comment-sicko/);
+  assert.equal(read(active), original);
+  await assert.rejects(manage(dev, 'remove', args.slice(1), { mirrors }, async () => {
+    write(active, original + '\n');
+    return true;
+  }), /预览后/);
+  assert.equal(read(active), original + '\n');
+  write(active, original);
+  ok(...args);
+  assert.ok(!exists(active) && exists(other));
+  commit(dev);
+  ok('update');
+  assert.ok(!exists(shared));
+  assert.ok(exists(join(home, '.claude/agents/poteto-agent.md')));
+  ok('remove', 'pstack/poteto-mode');
+  assert.ok(!exists(other));
+  assert.equal(read(personal), 'my own agent');
+  ok('add', 'pstack/no-comments', 'pstack/poteto-mode');
+  commit(dev);
+  ok('update');
+  assert.equal(read(active), original);
+  assert.equal(read(shared), original);
+  assert.equal(read(personal), 'my own agent');
+  ok('uninstall');
+});
+
+test('unknown content in a plugin role destination is never moved or overwritten', t => {
+  const { file, ok, fail } = bundleFixture(t);
+  ok('sync');
+  const role = file('agents/comment-sicko.md');
+  write(role, 'mine');
+  fail(/角色/, 'remove', 'pstack/no-comments', '--yes');
+  assert.equal(read(role), 'mine');
+  assert.ok(exists(file('skills/no-comments')));
+});
+
 test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
   const { file, home, repo, pack, dev, ok, fail, release, approval } = bundleFixture(t);
   const personal = join(home, '.claude/agents/comment-sicko.md');
