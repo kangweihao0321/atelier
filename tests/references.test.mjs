@@ -240,13 +240,19 @@ test('nested links keep their target and fragment after a collision, removal and
   assert.equal(item.references.get('pstack/tdd'), 'docs/guide.md#1');
   const both = new Map([['pstack/tdd', 'pstack-tdd'], ['matt/tdd', 'matt-tdd']]);
   rewriteReferences(item, sample.folder, both, new Set());
-  const renamed = text.replaceAll(/(?<!\/)\.\.\/\.\.\/tdd/g, '../../pstack-tdd');
+  const renamed = [
+    '[guide](../../pstack-tdd/SKILL.md#red)',
+    '[more](../../pstack-tdd/SKILL.md)',
+    'Read `../../pstack-tdd/SKILL.md#red`.',
+    '[local](../tdd/SKILL.md) and [external](../../../tdd/SKILL.md)'
+  ].join('\n');
   assert.equal(read(file), renamed);
   const retained = { ...item, record: {} };
   const matt = new Map([['matt/tdd', 'tdd']]);
   rewriteReferences(retained, sample.folder, matt, new Set(), both);
   assert.match(read(file), /未收录 pstack\/tdd/);
-  assert.doesNotMatch(read(file), /\]\(\.\.\/\.\.\//);
+  assert.doesNotMatch(read(file), /\[(guide|more)\]\(/);
+  assert.ok(read(file).endsWith('[local](../tdd/SKILL.md) and [external](../../../tdd/SKILL.md)'));
   rewriteReferences(retained, sample.folder, both, new Set(), matt);
   assert.equal(read(file), renamed);
   rewriteReferences(retained, sample.folder, new Map([['pstack/tdd', 'tdd']]), new Set(), both);
@@ -263,6 +269,8 @@ test('nested list commands stay callable without changing quoted fences or inden
     'Outside the list', '', '    echo /teach', '    - Run /teach', '',
     '> ```sh', '> echo /teach', '> ```',
     '> > ~~~md', '> > [test](../teach/SKILL.md)', '> > ~~~',
+    '```md', '> ```', 'echo /teach', '```',
+    '> ~~~sh', '> echo /teach',
     'Run /why'
   ].join('\n');
   write(file, text);

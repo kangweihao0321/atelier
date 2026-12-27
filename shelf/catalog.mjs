@@ -132,7 +132,7 @@ export function inspect(origin, folder, originalName) {
   const id = source + '/' + name;
   const item = {
     id, source, name, description, folder, paths, scripts: scriptFiles(folder, paths),
-    repo, repository, revision, bundled, knownNames, record,
+    repo, repository, revision, bundled, knownNames, record, aliases: origin.aliases,
     path: record ? record.path : relative(repo, folder).split('\\').join('/')
   };
   const rules = source === 'pstack' ? pstackRules(name, bundled) : { required: required[id] };
@@ -145,30 +145,23 @@ export function inspect(origin, folder, originalName) {
 }
 
 export function reviewedSkills(root, settings, previous) {
-  const aliases = new Map(Object.entries(previous).map(([id, record]) =>
-    [id.split('/')[0] + '/' + record.name, id]));
-  const originalId = id => aliases.get(id) ?? id;
-  const known = new Map();
-  for (const id of [...settings.baseline, ...aliases.keys(), ...Object.keys(previous)]) {
+  const bySource = new Map();
+  for (const id of [...settings.baseline, ...Object.keys(previous)]) {
     const [source, name] = id.split('/');
-    if (!known.has(source)) known.set(source, new Set());
-    known.get(source).add(name);
+    if (!bySource.has(source)) bySource.set(source, { knownNames: new Set(), aliases: new Map() });
+    const { knownNames, aliases } = bySource.get(source);
+    knownNames.add(name);
+    if (previous[id]) aliases.set(previous[id].name, name);
   }
   const reviewed = new Map();
   for (const [id, record] of Object.entries(previous)) {
     const [source, original] = id.split('/');
     const folder = join(root, 'skills', validName(record.name));
     check(exists(join(folder, 'SKILL.md')), id + ' 有本地改动或缺失');
-    const item = inspect({
-      source, repo: root, record, knownNames: known.get(source),
+    reviewed.set(id, inspect({
+      source, repo: root, record, ...bySource.get(source),
       bundled: settings.bundled && source === 'pstack'
-    }, folder, original);
-    reviewed.set(id, {
-      ...item,
-      dependencies: item.dependencies.map(originalId),
-      optional: item.optional.map(originalId),
-      references: new Map([...item.references].map(([dep, path]) => [originalId(dep), path]))
-    });
+    }, folder, original));
   }
   return reviewed;
 }

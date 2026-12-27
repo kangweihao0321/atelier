@@ -2,13 +2,17 @@ import { join } from 'node:path';
 import { check, read, write } from './common.mjs';
 import { roles } from './pstack-rules.mjs';
 
-const token = /⟦未收录 ([\w-]+\/[\w-]+)⟧|(?<![\w-])[a-z0-9][a-z0-9_-]*(?![\w-])/g;
+const token = /⟦未收录 ([\w-]+\/[\w-]+)(#[^\s⟧]*)?⟧|(?<![\w-])[a-z0-9][a-z0-9_-]*(?![\w-])/g;
+
+const siblingPrefix = path => '../'.repeat(path.split('/').length);
 
 function* referenceLines(path, lines) {
   const yaml = /\.ya?ml$/i.test(path);
   let header = path === 'SKILL.md' && lines[0].trim() === '---';
   let fieldIndent;
   let fence;
+  let quoteDepth = 0;
+  const listIndents = [0];
   for (const [index, line] of lines.entries()) {
     if (yaml || header) {
       if (!line.trim()) continue;
@@ -26,21 +30,39 @@ function* referenceLines(path, lines) {
       }
       continue;
     }
-    const delimiter = line.trimEnd().match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    if (fence) {
-      if (delimiter?.[1].startsWith(fence) && !delimiter[2].trim()) fence = null;
-    } else if (delimiter) {
-      fence = delimiter[1];
-    } else if (!/^(?: {4}|\t)/.test(line)) {
-      yield { index, line };
+    const quote = line.match(/^(?: {0,3}>[ \t]?)+/)?.[0] ?? '';
+    const depth = quote.split('>').length - 1;
+    if (fence && depth > quoteDepth) continue;
+    if (depth !== quoteDepth) {
+      quoteDepth = depth;
+      listIndents.length = 1;
+      fence = null;
     }
+    const block = line.slice(quote.length).replaceAll('\t', '    ').trimEnd();
+    if (fence) {
+      const close = block.slice(fence.indent).match(/^ {0,3}(`{3,}|~{3,})$/);
+      if (close?.[1].startsWith(fence.marker)) fence = null;
+      continue;
+    }
+    if (!block) continue;
+    const indent = block.search(/\S/);
+    while (listIndents.at(-1) > indent) listIndents.pop();
+    if (indent >= listIndents.at(-1) + 4) continue;
+    const bullet = block.match(/^ *(?:[-*+]|\d+[.)]) +/);
+    if (bullet) listIndents.push(bullet[0].length);
+    const delimiter = block.slice(listIndents.at(-1)).match(/^ {0,3}(`{3,}|~{3,})/);
+    if (delimiter) fence = { marker: delimiter[1], indent: listIndents.at(-1) };
+    else yield { index, line };
   }
 }
 
-function referenceKind(line, name, offset, source) {
+function referenceKind(line, name, offset, source, path) {
   const before = line.slice(0, offset);
   const after = line.slice(offset + name.length);
-  if (/(?:^|[\s(\[`"'])\.\.\/$/.test(before) && /^\/SKILL\.md(?![\w.-])/.test(after)) return 'link';
+  if (/^\/SKILL\.md(?![\w.-])/.test(after)) {
+    const relative = before.match(/(?:^|[\s(\[`"'])((?:\.\.\/)+)$/);
+    if (relative?.[1] === siblingPrefix(path)) return 'link';
+  }
   const command = before.match(/(?:^|[\s\[(\x60"'*])[/\$](?:([\w-]+):)?$/);
   if (command && !after.startsWith('/') && (!command[1] || [source, 'skill-shelf'].includes(command[1]))) {
     return 'command';
@@ -59,7 +81,7 @@ function referenceKind(line, name, offset, source) {
 
 function maskExamplesAndUrls(line) {
   const invocation = /^[/$](?:[\w-]+:)?[a-z0-9][a-z0-9_-]*(?=\s|$|[.,!?])/;
-  const skill = /^(?:[\w-]+|\.\.\/[\w-]+\/SKILL\.md)$/;
+  const skill = /^(?:[\w-]+|(?:\.\.\/)+[\w-]+\/SKILL\.md(?:#\S*)?)$/;
   return line.replace(/https?:\/\/[^\s)]+|(`+)(.+?)\1/g, (span, quote, code) => {
     if (quote) {
       const candidate = code.replace(/⟦未收录 [\w-]+\/([\w-]+)⟧/g, '$1');
@@ -89,10 +111,10 @@ export function dependencies(item, rules) {
         }
       }
       for (const match of maskExamplesAndUrls(line).matchAll(token)) {
-        const name = match[0];
+        const name = item.aliases?.get(match[0]) ?? match[0];
         if (match[1] || name === item.name) continue;
         const required = rules.requiredIfReferenced?.includes(name);
-        const kind = referenceKind(line, name, match.index, item.source);
+        const kind = referenceKind(line, match[0], match.index, item.source, path);
         if (!kind) continue;
         const link = kind === 'link';
         if (required || (link && path === 'SKILL.md' && !rules.directory)) mandatory.add(name);
@@ -145,22 +167,24 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
         continue;
       }
       const visible = maskExamplesAndUrls(line);
-      const rendered = line.replace(token, (name, missing, offset) => {
+      const rendered = line.replace(token, (name, missing, fragment, offset) => {
         if (visible[offset] === ' ') return name;
         if (missing) {
           if (!item.record || !missing.startsWith(prefix)) return name;
           const next = publishedName(missing);
-          return line[offset - 1] === ']' && next !== name ? `(../${next}/SKILL.md)` : next;
+          if (next.startsWith('⟦')) return name;
+          return line[offset - 1] === ']' ? `(${siblingPrefix(path)}${next}/SKILL.md${fragment ?? ''})` : next;
         }
         if (!replacements.has(name)) return name;
-        if (referenceKind(line, name, offset, item.source)) return replacements.get(name);
+        if (referenceKind(line, name, offset, item.source, path)) return replacements.get(name);
         if (foreign.has(name) && !item.knownNames?.has(name)) return name;
         if (name !== item.name && !/(?:\/|[/$][\w-]+:)$/.test(line.slice(0, offset))) {
           notes.add(`引用待核对 ${item.id}/${path} 第 ${index + 1} 行 · ${name}`);
         }
         return name;
       });
-      lines[index] = rendered.replace(/\]\(\.\.\/(⟦未收录 [\w-]+\/[\w-]+⟧)\/SKILL\.md\)/g, ']$1');
+      lines[index] = rendered.replace(/\]\((?:\.\.\/)+⟦未收录 ([\w-]+\/[\w-]+)⟧\/SKILL\.md(#[^\s)]*)?\)/g,
+        ']⟦未收录 $1$2⟧');
     }
     const next = lines.join('\n');
     if (next !== text) write(file, next);
