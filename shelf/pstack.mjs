@@ -8,7 +8,12 @@ export function stageRoles(root, staging, selected, paths, actions) {
     const enabled = selected.has(owner);
     const from = enabled ? inactive : active;
     const to = enabled ? active : inactive;
-    if (!exists(join(root, from))) continue;
+    if (!exists(join(root, from))) {
+      if (enabled && exists(join(root, adapterPath))) {
+        check(exists(join(root, active)), '缺少角色文件，请从 Git 恢复 ' + inactive + ' 或 ' + active);
+      }
+      continue;
+    }
     check(!exists(join(root, to)), '角色文件已占用 ' + to);
     const text = read(join(root, from));
     check(text.split(/\r?\n/).includes('name: ' + name) && text.includes('upstream/pstack/' + active),
