@@ -34,6 +34,7 @@ function fixture(t) {
       write(join(repo, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${source}\n---\n`);
     }
     write(join(repo, 'skills', source + '-guide', 'calls.md'), guide);
+    write(join(repo, 'skills/how/example.md'), 'Use **tdd** or /teach.');
     git(repo, 'init', '-b', 'main');
     commit(repo);
   }
@@ -93,6 +94,17 @@ for (const [removed, kept] of [['pstack', 'matt'], ['matt', 'pstack']]) {
     assert.equal(calls(removed), guide);
   });
 }
+
+test('an unrelated offline edit preserves unavailable calls without a local catalog', t => {
+  const { root, mirrors, run } = fixture(t);
+  fs.renameSync(mirrors, join(root, 'offline'));
+  run('remove', ['pstack/tdd', 'pstack/teach']);
+  const file = join(root, 'skills/pstack-how/example.md');
+  const missing = read(file);
+  assert.match(missing, /未收录.*pstack\/tdd/);
+  run('remove', ['matt/matt-guide']);
+  assert.equal(read(file), missing);
+});
 
 test('select marks an upstream deletion, retains the locked copy and permits explicit removal', t => {
   const { mirrors, run, lock } = fixture(t);
