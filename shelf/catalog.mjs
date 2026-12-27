@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, dirname, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { check, exists, files, git, json, read, remove, validName } from './common.mjs';
-import { isBundle, pstackRules } from './pstack-rules.mjs';
+import { isOfficialPstack, needsBundle, pstackRules } from './pstack-rules.mjs';
 import { dependencies } from './references.mjs';
 import { scriptFiles } from './scripts.mjs';
 
@@ -32,7 +32,6 @@ export function config(root) {
   check(sources && !Array.isArray(sources) && Object.keys(sources).length, 'shelf.yaml 缺少 sources');
   const selected = new Set();
   const baseline = json(join(root, 'catalog.json'), []);
-  const bundled = isBundle(sources.pstack);
   for (const [source, entry] of Object.entries(sources)) {
     validName(source);
     check(/^[\w-]+\/[\w.-]+$/.test(entry?.repository) &&
@@ -64,7 +63,7 @@ export function config(root) {
       for (const id of listed) selected.add(id);
     }
   }
-  return { sources, selected, document, baseline, bundled };
+  return { sources, selected, document, baseline, bundled: needsBundle(sources, selected) };
 }
 
 export function recordSelection(settings, selected) {
@@ -134,7 +133,8 @@ export function inspect(origin, folder, originalName) {
     .replace(/^["']|["']$/g, '').replace(/\p{Cc}/gu, '');
   const id = source + '/' + name;
   const item = {
-    id, source, name, description, folder, paths, scripts: scriptFiles(folder, paths),
+    id, source, name, description, folder, paths,
+    scripts: record ? Object.keys(record.scripts) : scriptFiles(folder, paths),
     repo, repository, revision, bundled, knownNames, record, aliases: origin.aliases,
     path: record ? record.path : relative(repo, folder).split('\\').join('/')
   };
@@ -163,7 +163,7 @@ export function reviewedSkills(root, settings, previous) {
     check(exists(join(folder, 'SKILL.md')), id + ' 有本地改动或缺失');
     reviewed.set(id, inspect({
       source, repo: root, record, ...bySource.get(source),
-      bundled: settings.bundled && source === 'pstack'
+      bundled: source === 'pstack' && isOfficialPstack(settings.sources.pstack)
     }, folder, original));
   }
   return reviewed;
@@ -185,7 +185,7 @@ export function withCatalog(settings, mirrors, action) {
         origin.knownNames.add(id.split('/')[1]);
         for (const dep of record.omitted ?? []) origin.knownNames.add(dep.split('/')[1]);
       }
-      origin.bundled = settings.bundled && source === 'pstack';
+      origin.bundled = source === 'pstack' && isOfficialPstack(entry);
       for (const folder of folders) {
         const item = inspect(origin, folder);
         check(!catalog.has(item.id), `上游内部重名 ${item.id}`);

@@ -6,6 +6,11 @@ import { join } from 'node:path';
 import { inspect, withCatalog } from '../shelf/catalog.mjs';
 import { adaptEntry } from '../shelf/pstack.mjs';
 import { git, read, remove, write } from '../shelf/common.mjs';
+import { referenceEdits } from '../shelf/references.mjs';
+
+function rewriteReferences(item, folder, ...args) {
+  for (const [file, text] of referenceEdits(item, folder, ...args)) write(join(folder, file), text);
+}
 
 function fixture(t) {
   const base = fs.mkdtempSync(join(tmpdir(), 'skill-references-'));
@@ -75,7 +80,6 @@ test('removal reports the caller, relevant playbook and affected role even on re
 });
 
 test('same-name references in playbooks, guides and invocations round-trip without rewriting unrelated prose', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const catalog = await fixture(t);
   const item = catalog.get('pstack/poteto-mode');
   const playbook = join(item.folder, 'playbooks/bug-fix.md');
@@ -125,7 +129,6 @@ test('TypeScript best practices require the type system principle even when it i
 });
 
 test('prose, examples and metadata stay intact and do not create dependencies', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const body = [
@@ -154,7 +157,6 @@ test('prose, examples and metadata stay intact and do not create dependencies', 
 });
 
 test('real commands, links and explicit skill calls share locations and round-trip after examples', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const text = [
@@ -180,7 +182,6 @@ test('real commands, links and explicit skill calls share locations and round-tr
 });
 
 test('explicit skill lists preserve calls without treating quoted prose as commands', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const text = [
@@ -203,7 +204,6 @@ test('explicit skill lists preserve calls without treating quoted prose as comma
 });
 
 test('commands in descriptions and agent prompts remain callable after a rename', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const prompt = join(sample.folder, 'agents/openai.yaml');
@@ -226,7 +226,6 @@ test('commands in descriptions and agent prompts remain callable after a rename'
 });
 
 test('nested links keep their target and fragment after a collision, removal and restore', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'docs/guide.md');
   const text = [
@@ -260,7 +259,6 @@ test('nested links keep their target and fragment after a collision, removal and
 });
 
 test('nested list commands stay callable without changing quoted fences or indented examples', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const text = [

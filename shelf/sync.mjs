@@ -47,7 +47,8 @@ async function reviewPlan({ paths, actions, notes, risks }, options, confirm) {
 }
 
 function withSelection(root, command, args, options, prepare) {
-  const before = snapshot(root);
+  const query = command === 'search' || command === 'info';
+  const before = query ? null : snapshot(root);
   const settings = config(root);
   const previous = json(join(root, lockFile), {});
   const refresh = command === 'sync';

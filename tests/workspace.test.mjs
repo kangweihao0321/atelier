@@ -249,11 +249,11 @@ test('only the bundled source gets the pstack adapter, including when the publis
 
 test('identical scripts in a bundle and a skill require independent approval and publish together', async t => {
   const { dev, mirrors } = workspace(t);
-  upstream(mirrors, 'pstack', { sample: 'body' }, 'pstack');
+  upstream(mirrors, 'pstack', { sample: 'body', arena: 'requires adapter' }, 'pstack');
   const repo = join(mirrors, 'pstack');
   const sources = { pstack: { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] } };
   write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
-  write(join(dev, 'catalog.json'), '["pstack/sample"]');
+  write(join(dev, 'catalog.json'), '["pstack/sample","pstack/arena"]');
   const contents = '#!/bin/sh\nexit 42\n';
   for (const base of ['pstack', 'pstack/skills/sample']) write(join(repo, base, 'scripts/check'), contents);
   git(repo, 'add', '-A');

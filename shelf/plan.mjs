@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import { check, copyFiles, encode, exists, fingerprint, json, read, validName, write } from './common.mjs';
 import { recordSelection } from './catalog.mjs';
 import { adaptEntry, stageBundle, stageRoles } from './pstack.mjs';
-import { bundleLock, bundlePath } from './pstack-rules.mjs';
+import { bundleLock, bundlePath, needsBundle } from './pstack-rules.mjs';
 import { scriptApproval, scriptHashes } from './scripts.mjs';
 import { lockFile, manifests } from './workspace.mjs';
-import { checkDependencies, rewriteReferences } from './references.mjs';
+import { checkDependencies, referenceEdits } from './references.mjs';
 
 function planNames(items, personal) {
   const names = new Map();
@@ -45,8 +45,10 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
   const notes = new Set();
   const risks = [];
   const paths = new Set();
+  checkDependencies(items, selected, notes, previous);
   stageRoles(root, staging, selected, paths, actions);
-  const bundle = stageBundle({ root, staging, origins, bundled: settings.bundled, refresh });
+  const bundled = needsBundle(settings.sources, selected);
+  const bundle = stageBundle({ root, staging, origins, bundled, refresh });
   if (bundle) {
     actions.push(bundle.action);
     paths.add(bundlePath);
@@ -67,17 +69,30 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
     const old = previous[id];
     const name = names.get(id);
     const target = join(staging, 'skills', name);
-    copyFiles(item.folder, target, item.paths);
-    const scripts = item.record?.scripts ?? scriptHashes(target, item.scripts);
-    adaptEntry(item, target);
     const omitted = item.optional.filter(dep => !selected.has(dep) &&
       (item.bundled || previous[dep] || old?.omitted?.includes(dep))).sort();
-    rewriteReferences(item, target, names, notes, item.record ? previousNames : undefined, omitted);
+    const selectionChanged = encode(omitted) !== encode(old?.omitted ?? []);
+    let scripts = item.record?.scripts;
+    if (!item.record) {
+      copyFiles(item.folder, target, item.paths);
+      scripts = scriptHashes(target, item.scripts);
+      adaptEntry(item, target);
+    }
+    const edits = referenceEdits(item, item.record ? item.folder : target, names, notes,
+      item.record ? previousNames : undefined, omitted);
+    if (item.record) {
+      if (!edits.size && !selectionChanged && old.name === name) {
+        next[id] = old;
+        continue;
+      }
+      copyFiles(item.folder, target, item.paths);
+    }
+    for (const [file, text] of edits) write(join(target, file), text);
     const content = fingerprint(target);
     const upstream = item.record?.upstream ?? fingerprint(item.folder);
     const changed = !old || old.content !== content || old.upstream !== upstream ||
       old.path !== path || old.repository !== repository || old.name !== name ||
-      encode(omitted) !== encode(old.omitted ?? []) || encode(scripts) !== encode(old.scripts);
+      selectionChanged || encode(scripts) !== encode(old.scripts);
     if (!changed) {
       next[id] = old;
       continue;
@@ -95,7 +110,7 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
   for (const origin of origins) {
     const file = 'licenses/' + origin.source + '.txt';
     const needed = items.some(item => item.source === origin.source && (refresh || !item.record));
-    if (!needed && !(refresh && origin.bundled)) continue;
+    if (!needed) continue;
     const license = read(origin.license);
     const existing = exists(join(root, file)) ? read(join(root, file)) : null;
     if (existing !== license) {
@@ -128,6 +143,5 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
     paths.add('catalog.json');
     write(join(staging, 'catalog.json'), encode(baseline));
   }
-  checkDependencies(items, selected, notes, previous);
   return { paths, actions, notes, risks };
 }

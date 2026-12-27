@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { check, read, write } from './common.mjs';
+import { check, read } from './common.mjs';
 import { roles } from './pstack-rules.mjs';
 
 const token = /⟦(?:目录)?未收录 ([\w-]+\/[\w-]+)(#[^\s⟧，]*)?(?:，跳过此步)?⟧|(?<![\w-])[a-z0-9][a-z0-9_-]*(?![\w-])/g;
@@ -137,7 +137,8 @@ export function dependencies(item, rules) {
   };
 }
 
-export function rewriteReferences(item, target, names, notes, previousNames = new Map(), omitted = []) {
+export function referenceEdits(item, target, names, notes, previousNames = new Map(), omitted = []) {
+  const edits = new Map();
   const replacements = new Map();
   const foreign = new Set();
   const prefix = item.source + '/';
@@ -161,7 +162,7 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
     const next = publishedName(id);
     if (current !== next) replacements.set(current, next);
   }
-  if (!replacements.size && !item.record) return;
+  if (!replacements.size && !item.record) return edits;
   for (const path of item.paths.filter(file => /\.(md|ya?ml)$/i.test(file))) {
     const file = join(target, path);
     const text = read(file);
@@ -203,8 +204,9 @@ export function rewriteReferences(item, target, names, notes, previousNames = ne
       if (principle && omitted.includes(prefix + principle)) lines[index] += titleNote;
     }
     const next = lines.join('\n');
-    if (next !== text) write(file, next);
+    if (next !== text) edits.set(path, next);
   }
+  return edits;
 }
 
 export function checkDependencies(items, selected, notes, previous = {}) {

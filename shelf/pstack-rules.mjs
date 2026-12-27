@@ -19,8 +19,8 @@ export const bundleFiles = [
   'automations/benny/README.md', 'assets/logo.png'
 ];
 
-export const isBundle = source => source?.mode === 'all' &&
-  source.repository === 'cursor/plugins' && source.path === 'pstack/skills';
+export const isOfficialPstack = source =>
+  source?.repository === 'cursor/plugins' && source.path === 'pstack/skills';
 
 const bundleOnly = {
   'poteto-mode': '依赖 poteto-agent、角色配置与整套工作流',
@@ -49,6 +49,11 @@ export const adapters = {
   'show-me-your-work': '决策记录与会话历史',
   'swarm': '多工作区委派'
 };
+
+export function needsBundle(sources, selected) {
+  return isOfficialPstack(sources.pstack) &&
+    Object.keys(adapters).some(name => selected.has('pstack/' + name));
+}
 
 const workflowRules = {
   'poteto-mode': { requiredIfReferenced: ['unslop'], titlePrefix: 'principle-' },

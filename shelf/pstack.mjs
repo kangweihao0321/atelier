@@ -31,12 +31,10 @@ export function verifiedBundle(root, include) {
 
 export function stageBundle({ root, staging, origins, bundled, refresh }) {
   const old = verifiedBundle(root);
-  if (!refresh && old) {
-    check(bundled, '整包模式已变化，请先使用 sync 核对配套资源');
-    return;
-  }
+  if (!bundled) return old && { action: '移除 pstack 整包配套' };
+  if (!refresh && old) return;
   const origin = origins.find(item => item.bundled);
-  if (!origin) return old && { action: '移除 pstack 整包配套' };
+  check(origin, '缺少 pstack 配套，请先使用 sync 核对配套资源');
 
   const source = dirname(origin.skillRoot);
   const dest = join(staging, bundlePath);
