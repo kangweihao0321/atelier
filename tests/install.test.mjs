@@ -417,6 +417,28 @@ test('aliases of the future shared directory use one entry before and after inst
   assert.equal(exists(join(alias, 'demo')), false);
 });
 
+for (const ready of [false, true]) {
+  test(`an earlier client alias keeps the recorded path when its target starts ${ready ? 'present' : 'missing'}`, t => {
+    const { home, state, ok } = fixture(t);
+    const target = join(home, '.gemini/config/skills');
+    const alias = join(home, '.claude/skills');
+    if (ready) mkdir(target);
+    directoryLink(target, alias);
+    ok('install');
+    const original = json(state);
+    assert.equal(original.links.length, 2);
+    assert.ok(original.links.some(link => link.path === join(ready ? alias : target, 'demo')));
+    assert.match(read(join(alias, 'demo/SKILL.md')), /Hello/);
+    ok('status');
+    ok('update');
+    ok('update', { flags: ['--adopt-links'] });
+    assert.deepEqual(json(state), original);
+    ok('uninstall');
+    assert.ok(fs.lstatSync(alias).isSymbolicLink());
+    assert.equal(exists(join(target, 'demo')), false);
+  });
+}
+
 test('an unrelated dangling client or legacy directory is reported and left alone', t => {
   const { home, state, ok } = fixture(t);
   const other = join(home, 'other/skills');
