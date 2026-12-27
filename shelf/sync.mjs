@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ask, check, digest, encode, exists, fingerprint, json, mkdir, read, remove, replaceAll, validName, write } from './common.mjs';
 import { config, details, withCatalog } from './catalog.mjs';
 import { matches, select } from './select.mjs';
@@ -34,7 +34,12 @@ function planNames(items, personal) {
 }
 
 function copySkill(item, target, names, notes) {
-  fs.cpSync(item.folder, target, { recursive: true });
+  // Publish only the regular files inspected by the catalog.
+  for (const relative of item.paths) {
+    const destination = join(target, relative);
+    mkdir(dirname(destination));
+    fs.copyFileSync(join(item.folder, relative), destination, fs.constants.COPYFILE_EXCL);
+  }
   const aliases = [...names].filter(([id, alias]) =>
     id.startsWith(item.source + '/') && id !== item.source + '/' + alias);
   if (!aliases.length) return;
