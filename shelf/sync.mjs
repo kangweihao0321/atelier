@@ -46,7 +46,8 @@ function copySkill(item, target, names, notes, previousNames) {
 
 // A selection edits the installed set, never the upstream revision of a retained skill.
 // Its current published files already contain the previous aliases and adapters.
-function retainVersions(root, settings, previous, catalog) {
+function retainVersions(root, settings, previous, catalog, origins) {
+  const checked = new Set(origins.map(origin => origin.source));
   const ids = new Map(Object.entries(previous).map(([id, record]) =>
     [id.split('/')[0] + '/' + record.name, id]));
   const known = new Map();
@@ -64,6 +65,7 @@ function retainVersions(root, settings, previous, catalog) {
       bundled: settings.bundled && source === 'pstack', locked: true
     }, folder, original);
     item.path = old.path;
+    item.missingUpstream = checked.has(source) && !catalog.has(id);
     for (const key of ['dependencies', 'optional']) {
       item[key] = item[key].map(dep => ids.get(dep) ?? dep);
     }
@@ -110,6 +112,9 @@ function preview(root, staging, settings, selected, catalog, origins, previous, 
       'pstack 配套目录有本地改动或缺失，请先核对');
   }
   for (const [id, old] of Object.entries(previous)) {
+    if (catalog.get(id)?.missingUpstream) {
+      notes.add(`上游缺失 ${id}，${selected.has(id) ? '保留本地已审核版本' : '按选择移除本地版本'}`);
+    }
     if (!selected.has(id)) {
       actions.push(`− 移除 ${id}（${old.name}）`);
       paths.add('skills/' + old.name);
@@ -234,7 +239,7 @@ async function planChanges(root, command, args, options, confirm) {
     ? Object.fromEntries(Object.entries(settings.sources).filter(([key]) => requested.has(key)))
     : settings.sources;
   return withCatalog({ ...settings, sources }, options.mirrors, async (catalog, origins) => {
-    if (selecting) retainVersions(root, settings, previous, catalog);
+    if (selecting) retainVersions(root, settings, previous, catalog, origins);
     if (options.inventory) {
       const inventory = [...catalog.values()].map(({ id, description, repository, path, scripts }) =>
         ({ id, description, url: `https://github.com/${repository}/tree/main/${path}`, scripts: Boolean(scripts.length) }));

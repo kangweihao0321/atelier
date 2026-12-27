@@ -43,7 +43,8 @@ export const adapters = {
 const workflowRules = {
   'poteto-mode': { requiredIfReferenced: ['unslop'], titlePrefix: 'principle-' },
   'poteto-help': { directory: true },
-  teach: { required: ['how', 'why'] }
+  teach: { required: ['how', 'why'] },
+  'typescript-best-practices': { required: ['principle-type-system-discipline'] }
 };
 
 const scriptNotes = {
