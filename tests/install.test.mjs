@@ -323,8 +323,9 @@ test('changed, missing and occupied backups stay pending until a safe uninstall 
     assert.ok(result.output.includes(missing.backup));
     assert.equal(read(state), before);
   }
+  const entry = join(root, 'bin/skill-shelf.mjs');
   for (const command of ['uninstall', 'status', 'uninstall']) {
-    const result = run(command);
+    const result = run(command, { entry });
     assert.equal(result.status, 1, result.output);
     assert.match(result.output, /未恢复|待恢复/);
     for (const item of [changed, missing, occupied]) {
@@ -340,7 +341,7 @@ test('changed, missing and occupied backups stay pending until a safe uninstall 
   fs.unlinkSync(join(changed.backup, 'notes.txt'));
   fs.renameSync(missing.backup + '.moved', missing.backup);
   fs.renameSync(occupied.path, occupied.path + '.personal');
-  ok('uninstall');
+  ok('uninstall', { entry });
   assert.equal(exists(root), false);
   assert.equal(exists(state), false);
   for (const item of [changed, missing, occupied, safe]) {

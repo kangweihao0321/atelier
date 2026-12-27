@@ -98,12 +98,42 @@ function launcherOwned({ launcher, entry }) {
   return exists(launcher) && fs.lstatSync(launcher).isFile() && read(launcher) === shellLauncher(entry);
 }
 
-function sameFolder(existing, incoming) {
+function matchingDigest(existing, incoming) {
   try {
-    return fs.lstatSync(existing).isDirectory() && fingerprint(existing) === fingerprint(incoming);
+    if (!fs.lstatSync(existing).isDirectory()) return null;
+    const digest = fingerprint(existing, managedFile);
+    return digest === fingerprint(incoming, managedFile) ? digest : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function inspectBackup({ backup, digest }) {
+  try {
+    if (!exists(backup)) return { problem: '备份缺失' };
+    if (!fs.lstatSync(backup).isDirectory() || !fs.lstatSync(join(backup, 'SKILL.md')).isFile()) {
+      return { problem: '备份不是普通技能目录' };
+    }
+    const actual = fingerprint(backup, managedFile);
+    if (digest !== undefined && actual !== digest) return { problem: '备份内容已更改' };
+    return { digest: actual };
+  } catch (error) {
+    return { problem: '备份无法核验 ' + error.message };
+  }
+}
+
+function verifiedBackups(backups) {
+  const failures = [];
+  const verified = backups.map(item => {
+    const { digest, problem } = inspectBackup(item);
+    if (problem) failures.push(`${problem} ${item.path} → ${item.backup}`);
+    else if (item.digest === undefined) {
+      console.log('旧备份没有摘要，确认更新后以当前内容建立基线，无法核验此前的改动', item.backup);
+    }
+    return { ...item, digest };
+  });
+  check(!failures.length, failures.join('\n'));
+  return verified;
 }
 
 function installationRules(layout, release) {
@@ -119,7 +149,7 @@ function planInstall(layout, release, { agents, rules }) {
   const { root, stateDir, state } = layout;
   check(!agents.plugins.length, `已启用原生插件（${agents.plugins.join('、')}），请勿重复接入共享版。`);
   check(!exists(layout.launcher) || launcherOwned(layout), '命令入口已被占用 ' + layout.launcher);
-  const backups = [...state.backups];
+  const backups = verifiedBackups(state.backups);
   const moves = [];
   const links = [];
   const conflicts = [];
@@ -133,7 +163,8 @@ function planInstall(layout, release, { agents, rules }) {
       for (const directory of [group.directory, ...group.legacy]) {
         const path = join(directory, name);
         if (!exists(path) || (active.get(path)?.target === target && linked(path, target))) continue;
-        if (sameFolder(path, incoming)) migrate.push({ path, backup: join(stateDir, 'backups', randomUUID(), name) });
+        const digest = matchingDigest(path, incoming);
+        if (digest) migrate.push({ path, backup: join(stateDir, 'backups', randomUUID(), name), digest });
         else blocked.push(path);
       }
       if (blocked.length) {
@@ -166,12 +197,16 @@ function planInstall(layout, release, { agents, rules }) {
       }
     }
   }
-  return { schemaVersion: rules.schemaVersion, moves, links, conflicts, backups: [...backups, ...moves] };
+  return { schemaVersion: rules.schemaVersion, moves, links, conflicts, backups };
 }
 
 function status(layout) {
   const { state, root } = layout;
   verifyExisting(layout);
+  if (state.pending || (!state.revision && state.backups.length)) {
+    for (const item of state.backups) console.log('待恢复', item.path, '←', item.backup, inspectBackup(item).problem ?? '');
+    throw new Error('请核对原位置和备份后重试 uninstall');
+  }
   const target = installationRules(layout, root);
   const { agents } = target;
   console.log(agents.detected.join('\n') || '没有检测到专用客户端，使用通用入口');
@@ -234,8 +269,8 @@ function applyRelease(layout, plan, staging, revision, uninstall, { move, create
     if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
   }
   for (const item of plan.moves) move(item.path, item.backup);
-  if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
   if (!uninstall) {
+    if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
     move(staging, root, { created: true, checkout: revision });
     for (const link of plan.links) {
       if (!linked(link.path, link.target)) create(link.path, path => connect({ ...link, path }));
@@ -248,18 +283,23 @@ function applyRelease(layout, plan, staging, revision, uninstall, { move, create
       });
     }
   } else {
-    if (launcherOwned(layout)) retire(launcher);
     for (const item of state.backups) {
-      if (exists(item.path) || !exists(item.backup)) {
-        console.log('未恢复，请核对原位置和备份', item.path, item.backup);
+      const { problem } = inspectBackup(item);
+      if (problem || exists(item.path)) {
+        console.log('未恢复', problem || '原位置已占用', item.path, '←', item.backup);
         pending.push(item);
       } else move(item.backup, item.path);
     }
+    if (!pending.length) {
+      if (launcherOwned(layout)) retire(launcher);
+      if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
+    }
   }
   if (exists(stateFile)) retire(stateFile);
-  const record = uninstall ? { links: [], backups: pending } :
-    { schemaVersion: plan.schemaVersion, revision, links: plan.links, backups: plan.backups, conflicts: plan.conflicts };
+  const record = uninstall ? { ...state, links: [], backups: pending, pending: true } :
+    { schemaVersion: plan.schemaVersion, revision, links: plan.links, backups: [...plan.backups, ...plan.moves], conflicts: plan.conflicts };
   if (!uninstall || pending.length) create(stateFile, path => write(path, encode(record)));
+  return pending;
 }
 
 export async function install(command, options) {
@@ -274,6 +314,11 @@ export async function install(command, options) {
     const uninstall = command === 'uninstall';
     if (uninstall && !state.revision && !state.backups.length) return console.log('尚未安装共享版');
     if (command === 'update') check(state.revision, '请先安装共享版');
+    check(uninstall || !state.pending, '仍有待恢复的备份，请先执行 uninstall');
+    if (uninstall && state.backups.some(item => item.digest === undefined)) {
+      verifiedBackups(state.backups);
+      throw new Error('旧备份缺少摘要，请先核对备份并执行 ' + (state.revision ? 'update' : 'install') + ' 建立基线');
+    }
     verifyExisting(paths);
     const revision = uninstall ? null : clone(options.from || official, staging);
     if (!uninstall) {
@@ -300,14 +345,18 @@ export async function install(command, options) {
     }
     verifyExisting(paths);
     for (const item of plan.moves) {
-      check(sameFolder(item.path, join(staging, 'skills', basename(item.path))), '预览后原文件发生变化，已停止');
+      check(matchingDigest(item.path, join(staging, 'skills', basename(item.path))) === item.digest,
+        '预览后原文件发生变化，已停止 ' + item.path);
     }
     if (!uninstall) {
       verifyCheckout(staging, revision);
+      verifiedBackups(plan.backups);
       mkdir(join(paths.stateDir, 'runtime'));
     }
-    applyRelease(paths, plan, staging, revision, uninstall, transaction);
+    const pending = applyRelease(paths, plan, staging, revision, uninstall, transaction);
+    if (pending.length) return { pending };
     return uninstall ? '卸载完成' : `共享版已就绪 ${paths.launcher}\n请刷新客户端或打开新会话。`;
   });
+  check(!message?.pending, '仍有备份未恢复，已保留管理命令。请核对路径后重试 uninstall');
   if (message) console.log(message);
 }
