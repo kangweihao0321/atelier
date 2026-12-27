@@ -166,7 +166,7 @@ test('real commands, links and explicit skill calls share locations and round-tr
   write(file, text);
   const item = inspect(sample, sample.folder);
   assert.deepEqual(item.dependencies, ['pstack/tdd']);
-  assert.deepEqual(item.optional, ['pstack/teach']);
+  assert.deepEqual(item.optional, ['pstack/teach', 'pstack/poteto-mode']);
   assert.equal(item.references.get('pstack/teach'), 'SKILL.md#7');
   assert.equal(item.references.get('pstack/tdd'), 'SKILL.md#7');
   const names = new Map([['pstack/teach', 'pstack-teach'], ['pstack/tdd', 'pstack-tdd']]);

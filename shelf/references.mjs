@@ -6,17 +6,24 @@ const token = /⟦未收录 ([\w-]+\/[\w-]+)⟧|(?<![\w-])[a-z0-9][a-z0-9_-]*(?!
 
 function* referenceLines(path, lines) {
   const yaml = /\.ya?ml$/i.test(path);
-  let header = lines[0].trim() === '---';
+  let header = path === 'SKILL.md' && lines[0].trim() === '---';
+  let fieldIndent;
   let fence;
   for (const [index, line] of lines.entries()) {
-    if (yaml) {
-      if (/^\s*default_prompt:/.test(line)) yield { index, line };
-      continue;
-    }
-    if (header) {
-      if (index && line.trim() === '---') header = false;
-      if (path === 'SKILL.md' && /^name:/.test(line)) yield { index, line, declaration: true };
-      if (path === 'SKILL.md' && /^description:/.test(line)) yield { index, line };
+    if (yaml || header) {
+      if (!line.trim()) continue;
+      const indent = line.search(/\S/);
+      if (fieldIndent !== undefined && indent > fieldIndent) {
+        yield { index, line };
+        continue;
+      }
+      fieldIndent = undefined;
+      if (header && index && line.trim() === '---') header = false;
+      if (header && /^name:/.test(line)) yield { index, line, declaration: true };
+      if (yaml ? /^\s*default_prompt:/.test(line) : /^description:/.test(line)) {
+        fieldIndent = indent;
+        yield { index, line };
+      }
       continue;
     }
     const delimiter = line.trimEnd().match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
@@ -51,8 +58,10 @@ function referenceKind(line, name, offset, source) {
 }
 
 function maskExamplesAndUrls(line) {
+  const invocation = /^[/$](?:[\w-]+:)?(?:[a-z0-9][a-z0-9_-]*(?=\s|$|[.,!?])|⟦未收录 )/;
+  const skill = /^(?:[\w-]+|⟦未收录 [\w-]+\/[\w-]+⟧|\.\.\/[\w-]+\/SKILL\.md)$/;
   return line.replace(/https?:\/\/[^\s)]+|(`+)(.+?)\1/g, (span, quote, code) => {
-    if (quote && /^(?:[/$]|\.\.\/|[\w-]+$)/.test(code)) return span;
+    if (quote && (invocation.test(code) || skill.test(code))) return span;
     return ' '.repeat(span.length);
   });
 }
