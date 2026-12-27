@@ -12,7 +12,7 @@ function physical(path, seen = new Set()) {
   return parent && join(parent, basename(path));
 }
 
-export function discoverAgents(home, isolated, clients) {
+export function discoverAgents(home, isolated, clients, recordedDirectories = new Set()) {
   const detected = [];
   const shared = join(home, '.agents', 'skills');
   const roots = new Set([shared]);
@@ -86,7 +86,12 @@ export function discoverAgents(home, isolated, clients) {
   for (const path of roots) {
     if (dangling.has(path)) continue;
     const key = physical(path);
-    if (key && !locations.has(key)) locations.set(key, { directory: path, legacy: [] });
+    if (!key) continue;
+    // A previously dangling alias can now resolve before the directory used at install time.
+    const current = locations.get(key);
+    if (!current || (recordedDirectories.has(path) && !recordedDirectories.has(current.directory))) {
+      locations.set(key, { directory: path, legacy: [] });
+    }
   }
   for (const path of dangling) {
     if (!locations.has(physical(path))) detected.push('跳过失效的客户端目录链接 ' + path);

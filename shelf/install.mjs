@@ -142,7 +142,8 @@ function installationRules(layout, release) {
   check(rules.schemaVersion === defaultLayout.schemaVersion && rules.roles &&
     typeof rules.roles === 'object' && !Array.isArray(rules.roles),
     '无法识别安装规则，请使用最新版启动器升级');
-  const agents = discoverAgents(layout.home, layout.isolated, rules.clients ?? defaultLayout.clients);
+  const directories = new Set(layout.managed.filter(link => !link.role).map(link => dirname(link.path)));
+  const agents = discoverAgents(layout.home, layout.isolated, rules.clients ?? defaultLayout.clients, directories);
   const entries = [];
   for (const name of skillNames(release, release === layout.root)) {
     const incoming = join(release, 'skills', name);
