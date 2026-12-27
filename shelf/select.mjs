@@ -78,4 +78,3 @@ export function select(catalog, previous) {
     paint();
   });
 }
-

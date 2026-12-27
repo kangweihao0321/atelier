@@ -103,4 +103,3 @@ export function replaceAll(base, staged, paths) {
   }
   remove(backup);
 }
-

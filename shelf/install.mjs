@@ -251,4 +251,3 @@ export async function install(command, options) {
     fs.rmdirSync(guard);
   }
 }
-

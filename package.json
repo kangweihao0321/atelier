@@ -6,7 +6,7 @@
   "type": "module",
   "bin": { "skill-shelf": "bin/skill-shelf.mjs" },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test tests/cli.test.mjs",
     "shelf": "node bin/skill-shelf.mjs"
   },
   "engines": { "node": ">=20.12" },

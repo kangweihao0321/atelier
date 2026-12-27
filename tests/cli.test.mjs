@@ -1,0 +1,220 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { parse } from 'yaml';
+import { directoryLink } from '../shelf/install.mjs';
+import { newCandidates } from '../shelf/automation.mjs';
+import { read, write, json, exists, remove, git, fingerprint, mkdir } from '../shelf/common.mjs';
+
+const cli = resolve('bin/skill-shelf.mjs');
+const skill = (name, body = '') => `---\nname: ${name}\ndescription: Example\n---\n${body}\n`;
+
+function commit(path) {
+  git(path, 'add', '-A');
+  git(path, '-c', 'user.email=fixture@example.com', '-c', 'user.name=fixture',
+    '-c', 'commit.gpgSign=false', 'commit', '-q', '-m', 'fixture');
+}
+
+function fixture(t) {
+  const base = fs.mkdtempSync(join(tmpdir(), '技能 测试-'));
+  t.after(() => remove(base));
+  const dev = join(base, 'dev');
+  const mirrors = join(base, 'inputs');
+  const home = join(base, 'home');
+  const release = join(home, '.skill-shelf');
+  const root = join(home, '.agents/skills');
+  const file = name => join(dev, name);
+  const source = (repo, name) => join(mirrors, repo, 'skills', name);
+  for (const dir of ['bin', 'shelf', '.agents', '.codex-plugin', '.claude-plugin']) {
+    fs.cpSync(dir, file(dir), { recursive: true });
+  }
+  git(dev, 'init', '-b', 'main');
+  const sources = {};
+  for (const repo of ['pstack', 'matt']) {
+    const path = join(mirrors, repo);
+    mkdir(path);
+    git(path, 'init', '-b', 'main');
+    write(join(path, 'LICENSE'), 'MIT fixture\n');
+    write(join(source(repo, 'tdd'), 'SKILL.md'), skill('tdd', repo));
+    write(join(source(repo, 'tdd'), 'docs/ref.md'), 'Reference\n');
+    sources[repo] = { repository: 'example/' + repo, path: 'skills', include: [] };
+  }
+  write(join(source('matt', 'reader'), 'SKILL.md'), skill('reader', 'Call /tdd. See [test](../tdd/SKILL.md)'));
+  write(join(source('matt', 'script'), 'SKILL.md'), skill('script'));
+  write(join(source('matt', 'script'), 'test.sh'), 'touch SHOULD_NEVER_RUN\n');
+  for (const repo of Object.keys(sources)) commit(join(mirrors, repo));
+  write(file('shelf.yaml'), JSON.stringify({ sources }));
+  function run(...args) {
+    const result = spawnSync(process.execPath, [cli, ...args, '--home', home, '--mirrors', mirrors, '--from', dev],
+      { cwd: dev, encoding: 'utf8', timeout: 30000 });
+    assert.ifError(result.error);
+    const output = result.stdout + result.stderr;
+    return { status: result.status, output };
+  }
+  function ok(...args) {
+    const result = run(...args, '--yes');
+    assert.equal(result.status, 0, result.output);
+    return result.output;
+  }
+  function fail(pattern, ...args) {
+    const result = run(...args);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, pattern);
+  }
+  function prepare() {
+    ok('add', 'matt/tdd');
+    commit(dev);
+  }
+  return { dev, mirrors, file, source, home, release, root, ok, fail, prepare };
+}
+
+test('spec and inventory agree with the two plugin manifests', () => {
+  const current = parse(read('shelf.yaml'));
+  assert.ok(current.sources);
+  const manifest = json('.codex-plugin/plugin.json');
+  assert.deepEqual(manifest, json('.claude-plugin/plugin.json'));
+  for (const path of ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json']) {
+    assert.equal(json(path).plugins[0].name, manifest.name);
+  }
+  for (const [id, record] of Object.entries(json('shelf.lock.json'))) {
+    const [repo, name] = id.split('/');
+    assert.ok(current.sources[repo].include.includes(name));
+    assert.equal(fingerprint(join('skills', record.name)), record.content);
+  }
+  for (const file of fs.readdirSync('.github/workflows')) parse(read(join('.github/workflows', file)));
+});
+
+test('search, info, add, edit YAML, sync, list, remove and rename references', t => {
+  const { file, ok, fail } = fixture(t);
+  assert.match(ok('search', 'tdd'), /pstack\/tdd/);
+  assert.match(ok('info', 'matt/reader'), /matt\/tdd/);
+  fail(/缺少必需项/, 'add', 'matt/reader', '-y');
+  ok('add', 'matt/tdd', 'matt/reader');
+  assert.equal(read(file('skills/tdd/docs/ref.md')), 'Reference\n');
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack.include.push('tdd');
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  assert.match(ok('sync', '--dry-run'), /改名/);
+  assert.ok(exists(file('skills/tdd')));
+  ok('sync');
+  assert.match(ok('list'), /pstack-tdd/);
+  assert.match(read(file('skills/matt-tdd/SKILL.md')), /name: matt-tdd/);
+  assert.match(read(file('skills/reader/SKILL.md')), /Call \/matt-tdd.*\.\.\/matt-tdd/);
+  fail(/缺少必需项/, 'remove', 'matt/tdd', '-y');
+  ok('remove', 'pstack/tdd');
+  assert.match(read(file('skills/reader/SKILL.md')), /Call \/tdd/);
+  assert.ok(!exists(file('skills/matt-tdd')));
+  assert.match(ok('sync'), /没有内容变化/);
+});
+
+test('scripts require separate approval on import and on change', t => {
+  const { fail, file, ok, source, mirrors } = fixture(t);
+  fail(/明确确认/, 'add', 'matt/script', '-y');
+  assert.ok(!exists(file('skills/script')));
+  ok('add', 'matt/script', '--approve-scripts');
+  write(join(source('matt', 'script'), 'test.sh'), 'touch SHOULD_NEVER_RUN\n# changed\n');
+  commit(join(mirrors, 'matt'));
+  fail(/明确确认/, 'sync', '-y');
+  assert.ok(!exists(file('SHOULD_NEVER_RUN')));
+  assert.doesNotMatch(read(file('skills/script/test.sh')), /changed/);
+});
+
+test('unrelated upstream commits, local changes, private name collisions and invalid selections', t => {
+  const { fail, ok, file, mirrors } = fixture(t);
+  write(file('skills/tdd/SKILL.md'), skill('tdd', 'personal'));
+  fail(/个人技能/, 'add', 'matt/tdd', '-y');
+  ok('add', 'matt/script', '--approve-scripts');
+  write(join(mirrors, 'matt', 'other'), 'unrelated');
+  commit(join(mirrors, 'matt'));
+  assert.match(ok('sync'), /没有内容变化/);
+  fail(/未找到/, 'add', 'matt/missing', '-y');
+  write(file('skills/script/local'), 'user');
+  fail(/本地改动/, 'sync', '-y');
+  assert.match(read(file('skills/tdd/SKILL.md')), /personal/);
+});
+
+test('independent installation, shared Codex, Claude and Antigravity entries, update and uninstall', t => {
+  const { prepare, home, ok, root, release, dev, source, mirrors, file } = fixture(t);
+  prepare();
+  const legacy = join(home, '.codex/skills/tdd');
+  fs.cpSync(file('skills/tdd'), legacy, { recursive: true });
+  mkdir(join(home, '.claude'));
+  mkdir(join(home, '.gemini/config'));
+  ok('install', '--dry-run');
+  assert.ok(exists(legacy) && !exists(release));
+  ok('install');
+  assert.ok(!exists(legacy));
+  const target = join(release, 'skills/tdd');
+  for (const directory of [root, join(home, '.claude/skills'), join(home, '.gemini/config/skills')]) {
+    assert.equal(fs.realpathSync(join(directory, 'tdd')), fs.realpathSync(target));
+  }
+  assert.match(ok('status'), /Antigravity/);
+  ok('install');
+  write(join(source('matt', 'tdd'), 'SKILL.md'), skill('tdd', 'new version'));
+  commit(join(mirrors, 'matt'));
+  ok('sync');
+  commit(dev);
+  const liveFile = join(root, 'tdd/SKILL.md');
+  assert.doesNotMatch(read(liveFile), /new version/);
+  ok('update');
+  assert.match(read(liveFile), /new version/);
+  ok('uninstall');
+  assert.ok(!exists(release) && !exists(join(root, 'tdd')));
+  assert.doesNotMatch(read(join(legacy, 'SKILL.md')), /new version/);
+});
+
+test('different local skills, foreign links, local edits and failed updates preserve user data', t => {
+  const { prepare, home, ok, fail, release, root } = fixture(t);
+  prepare();
+  const custom = join(home, '.codex/skills/tdd/SKILL.md');
+  write(custom, 'custom');
+  assert.match(ok('install'), /已跳过/);
+  assert.ok(!exists(join(root, 'tdd')));
+  assert.equal(read(custom), 'custom');
+  remove(join(home, '.codex/skills/tdd'));
+  ok('update');
+  write(join(release, 'local.txt'), 'local edit');
+  fail(/本地改动/, 'update', '-y');
+  assert.ok(exists(join(root, 'tdd/SKILL.md')));
+  remove(join(release, 'local.txt'));
+  fs.unlinkSync(join(root, 'tdd'));
+  write(join(root, 'tdd/custom'), 'mine');
+  ok('uninstall');
+  assert.equal(read(join(root, 'tdd/custom')), 'mine');
+});
+
+test('a late failure while connecting another tool rolls back the release and the migration', t => {
+  const { prepare, home, ok, fail, file, release, root } = fixture(t);
+  prepare();
+  const old = join(home, '.codex/skills/tdd');
+  fs.cpSync(file('skills/tdd'), old, { recursive: true });
+  write(join(home, '.claude/skills'), 'occupied');
+  fail(/ENOTDIR|EEXIST|ENOENT/, 'install', '-y');
+  assert.ok(exists(old) && !exists(release) && !exists(join(root, 'tdd')));
+  remove(join(home, '.claude/skills'));
+  ok('install');
+  write(join(old, 'mine'), 'keep');
+  assert.match(ok('uninstall'), /未恢复/);
+  assert.equal(read(join(old, 'mine')), 'keep');
+});
+
+test('Windows junction fallback never silently copies', () => {
+  const calls = [];
+  const denied = Object.assign(new Error('no permission'), { code: 'EPERM' });
+  directoryLink('target', 'entry', 'win32', (_, __, kind) => {
+    calls.push(kind);
+    if (kind === 'dir') throw denied;
+  });
+  assert.deepEqual(calls, ['dir', 'junction']);
+  assert.throws(() => directoryLink('target', 'entry', 'win32', () => { throw denied; }));
+});
+
+test('new candidates only, no duplicate reports on a second run', () => {
+  const inventory = ['a/known', 'a/selected', 'a/new'].map(id => ({ id, description: 'summary', url: 'link' }));
+  const lines = newCandidates(inventory, ['a/known'], { 'a/selected': {} }, '');
+  assert.equal(lines.length, 1);
+  assert.deepEqual(newCandidates(inventory, ['a/known'], { 'a/selected': {} }, lines[0]), []);
+});

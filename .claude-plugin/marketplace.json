@@ -1,6 +1,7 @@
 {
   "name": "skill-shelf",
   "owner": { "name": "kangweihao0321" },
+  "metadata": { "description": "Reviewed skills for planning, engineering and writing." },
   "plugins": [
     {
       "name": "skill-shelf",

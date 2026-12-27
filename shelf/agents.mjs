@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { exists, read } from './common.mjs';
 
@@ -11,6 +10,8 @@ export function discoverAgents(home, isolated = false) {
   const codex = env.CODEX_HOME || join(home, '.codex');
   const claude = env.CLAUDE_CONFIG_DIR || join(home, '.claude');
   const binaries = (env.PATH || '').split(delimiter).filter(Boolean);
+  const app = name => !isolated && process.platform === 'darwin'
+    ? ['/Applications/' + name + '.app', 'Applications/' + name + '.app'] : [];
   function detect(label, binary, directories, target = shared) {
     const candidates = directories.map(dir => resolve(home, dir));
     const extensions = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
@@ -23,11 +24,12 @@ export function discoverAgents(home, isolated = false) {
   }
   detect('Codex', 'codex', [codex]);
   legacy.add(join(codex, 'skills'));
-  detect('Claude Code', 'claude', [claude], join(claude, 'skills'));
-  detect('Cursor', 'cursor-agent', ['.cursor']);
+  detect('Claude Code 兼容入口', 'claude', [claude, ...app('Claude')], join(claude, 'skills'));
+  detect('Cursor', 'cursor-agent', ['.cursor', ...app('Cursor')]);
   detect('Gemini CLI', 'gemini', ['.gemini/settings.json']);
   detect('OpenCode', 'opencode', ['.config/opencode']);
   detect('GitHub Copilot', 'copilot', ['.copilot']);
+  detect('VS Code（按所用智能体加载）', 'code', ['.vscode', ...app('Visual Studio Code')]);
   detect('Cline', 'cline', ['.cline']);
   detect('Amp', 'amp', ['.config/amp']);
   detect('Pi', 'pi', ['.pi/agent']);
@@ -37,7 +39,7 @@ export function discoverAgents(home, isolated = false) {
   const old = join(home, '.gemini/antigravity/skills');
   const preferred = exists(join(home, '.gemini/config/.migrated')) || !exists(dirname(old)) ? modern : old;
   detect('Antigravity IDE 兼容入口', 'antigravity',
-    ['.gemini/config', '.gemini/antigravity', '.gemini/antigravity-cli'], preferred);
+    ['.gemini/config', '.gemini/antigravity', '.gemini/antigravity-cli', ...app('Antigravity')], preferred);
   for (const path of [old, modern, join(home, '.gemini/antigravity-cli/skills'),
     join(home, '.gemini/skills'), join(home, '.cursor/skills'), join(home, '.copilot/skills'),
     join(home, '.config/opencode/skills')]) {
@@ -51,5 +53,3 @@ export function discoverAgents(home, isolated = false) {
   if (exists(preferences) && /"skill-shelf@skill-shelf"\s*:\s*true/.test(read(preferences))) plugins.push('Claude Code');
   return { roots: [...roots], legacy: [...legacy], detected, plugins };
 }
-
-

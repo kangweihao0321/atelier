@@ -1,0 +1,35 @@
+name: Review upstream skills
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+concurrency: skill-shelf-review
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Check selected skills without executing them
+        id: sync
+        continue-on-error: true
+        shell: bash
+        run: node bin/skill-shelf.mjs sync --yes --inventory "$RUNNER_TEMP/inventory.json" > "$RUNNER_TEMP/report.txt" 2>&1
+      - name: Publish review or report a blocked change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_RESULT: ${{ steps.sync.outcome }}
+        run: |
+          gh auth setup-git
+          node shelf/automation.mjs "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/report.txt" "$SYNC_RESULT"

@@ -32,7 +32,8 @@ const riskNotes = {
 };
 
 export function config(root) {
-  const { parseDocument } = createRequire(join(root, 'package.json'))('yaml');
+  const packageRoot = exists(join(root, 'node_modules/yaml')) ? join(root, 'package.json') : import.meta.url;
+  const { parseDocument } = createRequire(packageRoot)('yaml');
   const document = parseDocument(read(join(root, 'shelf.yaml')));
   check(!document.errors.length, document.errors.join('\n'));
   const { sources } = document.toJS({ maxAliasCount: 0 }) ?? {};
@@ -144,4 +145,3 @@ export function details(item) {
     item.scripts.length ? `⚠ ${item.risk}\n${item.scripts.join('、')}` : '未发现附带脚本'
   ].join('\n');
 }
-

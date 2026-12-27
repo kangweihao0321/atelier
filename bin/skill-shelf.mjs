@@ -64,4 +64,3 @@ main().catch(error => {
   console.error('Skill Shelf · ' + error.message);
   process.exitCode = 1;
 });
-

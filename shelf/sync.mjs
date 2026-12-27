@@ -22,7 +22,7 @@ function planNames(items, personal) {
   const names = new Map();
   const used = new Set(personal.map(name => name.toLowerCase()));
   for (const item of items) {
-    check(!used.has(item.name) || !personal.some(name => name.toLowerCase() === item.name),
+    check(!personal.some(name => name.toLowerCase() === item.name),
       `个人技能与上游重名 ${item.name}，请先为个人技能改名`);
     const duplicates = items.filter(other => other.name === item.name);
     const name = duplicates.length > 1 ? item.source + '-' + item.name : item.name;
@@ -211,4 +211,3 @@ export async function manage(root, command, args, options) {
     await synchronize(root, settings, selected, catalog, origins, options);
   });
 }
-
