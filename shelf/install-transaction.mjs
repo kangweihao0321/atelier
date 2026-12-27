@@ -41,7 +41,7 @@ function identity(path) {
 
 // A complete newline records intent before a rename. A truncated tail precedes
 // an operation that cannot have started yet.
-function settle(home, journal, dryRun = false) {
+function settle(home, journal, verifyCheckout, dryRun = false) {
   if (!exists(journal)) return;
   const lines = read(journal).split('\n').slice(0, -1).map(line => JSON.parse(line));
   const started = lines.shift();
@@ -62,15 +62,23 @@ function settle(home, journal, dryRun = false) {
       const path = committed ? move.discard && move.to : move.created && move.from;
       if (!path || !exists(path)) continue;
       check(identity(path) === move.id, '临时路径已被修改，保留 ' + path);
-      if (fs.lstatSync(path).isDirectory()) remove(path);
-      else fs.unlinkSync(path);
+      if (move.checkout) {
+        try {
+          verifyCheckout(path, move.checkout);
+        } catch (error) {
+          console.warn('待清理版本可能有本地改动，保留', path, error.message);
+          continue;
+        }
+        remove(path);
+      } else fs.unlinkSync(path);
     }
-    remove(join(home, started.download));
+    const download = join(home, started.download);
+    if (!lines.some(move => move.from === download)) remove(download);
   }
   fs.unlinkSync(journal);
 }
 
-export async function withInstallation(home, dryRun, work) {
+export async function withInstallation(home, dryRun, verifyCheckout, work) {
   mkdir(home);
   const guard = join(home, '.skill-shelf.installing');
   const token = process.pid + '.' + randomUUID() + '.lock';
@@ -97,7 +105,7 @@ export async function withInstallation(home, dryRun, work) {
   }
   try {
     if (exists(journal)) {
-      settle(home, journal, dryRun);
+      settle(home, journal, verifyCheckout, dryRun);
       console.log('已恢复中断的安装任务');
     }
     record({ download, startedAt: new Date().toISOString() });
@@ -106,7 +114,7 @@ export async function withInstallation(home, dryRun, work) {
       record({ committed: true });
       return message;
     } finally {
-      settle(home, journal);
+      settle(home, journal, verifyCheckout);
     }
   } finally {
     if (!exists(journal)) {

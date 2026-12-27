@@ -17,6 +17,8 @@ function layout(options) {
   const launcher = join(home, '.local/bin', windows ? 'skill-shelf.cmd' : 'skill-shelf');
   const entry = join(root, 'bin/skill-shelf.mjs');
   const state = json(stateFile, { links: [], backups: [] });
+  check(state.schemaVersion === undefined || state.schemaVersion === defaultLayout.schemaVersion,
+    '无法识别安装记录，请使用最新版本的启动器 ' + stateFile);
   const agents = discoverAgents(home, !!options.home);
   return { home, root, stateDir, stateFile, launcher, entry, state, agents };
 }
@@ -110,7 +112,8 @@ function planInstall(layout, release) {
   check(!agents.plugins.length, `已启用原生插件（${agents.plugins.join('、')}），请勿重复接入共享版。`);
   check(!exists(layout.launcher) || launcherOwned(layout), '命令入口已被占用 ' + layout.launcher);
   const rules = json(join(release, 'shelf/install-layout.json'), defaultLayout);
-  check(rules.schemaVersion === defaultLayout.schemaVersion && rules.roles && !Array.isArray(rules.roles),
+  check(rules.schemaVersion === defaultLayout.schemaVersion && rules.roles &&
+    typeof rules.roles === 'object' && !Array.isArray(rules.roles),
     '无法识别安装规则，请使用最新版启动器升级');
   const backups = [...state.backups];
   const moves = [];
@@ -223,9 +226,9 @@ function applyRelease(layout, plan, staging, revision, uninstall, { move, create
     if ((!reuse || (windows && link.role)) && owned(link)) retire(link.path);
   }
   for (const item of plan.moves) move(item.path, item.backup);
-  if (exists(root)) move(root, retired, { discard: true });
+  if (exists(root)) move(root, retired, { discard: true, checkout: state.revision });
   if (!uninstall) {
-    move(staging, root);
+    move(staging, root, { created: true, checkout: revision });
     for (const link of plan.links) {
       if (!linked(link.path, link.target)) create(link.path, path => connect({ ...link, path }));
       check(validLink(link), '无法通过链接读取 ' + link.path);
@@ -257,7 +260,7 @@ export async function install(command, options) {
     check(!exists(join(home, '.skill-shelf.installing')), '安装正在进行或未完成，请在任务结束后运行 update');
     return status(layout(options));
   }
-  const message = await withInstallation(home, options.dryRun, async (staging, transaction) => {
+  const message = await withInstallation(home, options.dryRun, verifyCheckout, async (staging, transaction) => {
     const paths = layout(options);
     const { root, state, agents } = paths;
     const uninstall = command === 'uninstall';
