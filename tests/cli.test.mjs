@@ -259,8 +259,9 @@ test('all uses reviewed inventory, permits explicit additions and tracks exclusi
   assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, []);
 });
 
-test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
-  const { file, home, mirrors, dev, ok, fail, release, approval } = fixture(t);
+function bundleFixture(t) {
+  const context = fixture(t);
+  const { file, home, mirrors } = context;
   const settings = parse(read(file('shelf.yaml')));
   settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] };
   write(file('shelf.yaml'), JSON.stringify(settings));
@@ -277,6 +278,175 @@ test('bundle gates companion changes, verifies releases and manages only its own
   commit(repo);
   for (const dir of ['adapters', 'agents']) copyFixture(dir, file(dir));
   for (const dir of ['.codex', '.gemini/config', '.claude']) mkdir(join(home, dir));
+  return { ...context, pack, repo, names };
+}
+
+test('removed optional skills stay unavailable in help and playbooks until explicitly restored', t => {
+  const { file, repo, pack, ok, fail } = bundleFixture(t);
+  write(join(pack, 'skills/tdd/SKILL.md'), skill('tdd'));
+  write(join(pack, 'skills/poteto-help/SKILL.md'), skill('poteto-help', '[`/tdd`](../tdd/SKILL.md)'));
+  write(join(pack, 'skills/poteto-mode/playbooks/bug.md'), 'Use **tdd** skill. Run /tdd.');
+  commit(repo);
+  ok('add', 'pstack/tdd');
+  const guide = file('skills/poteto-help/SKILL.md');
+  const work = file('skills/poteto-mode/playbooks/bug.md');
+  const before = [read(guide), read(work)];
+  const preview = ok('remove', 'pstack/tdd', '--dry-run');
+  assert.match(preview, /poteto-help.*目录.*pstack\/tdd/);
+  assert.match(preview, /poteto-mode.*跳过.*playbooks\/bug.md/);
+  assert.deepEqual([read(guide), read(work)], before);
+  ok('remove', 'pstack/tdd');
+  const removed = [read(guide), read(work)];
+  assert.ok(removed[0].endsWith('⟦目录未收录 pstack/tdd⟧\n'));
+  assert.doesNotMatch(removed[0], /\]\(\.\.\/tdd\/|`\/tdd`/);
+  assert.match(removed[1], /未收录 pstack\/tdd.*跳过/);
+  assert.doesNotMatch(removed[1], /Run \/tdd|\*\*tdd\*\*/);
+  write(file('skills/tdd/SKILL.md'), skill('tdd', 'personal'));
+  ok('remove', 'pstack/setup-pstack');
+  ok('sync');
+  assert.deepEqual([read(guide), read(work)], removed);
+  fail(/个人技能/, 'add', 'pstack/tdd', '--yes');
+  remove(file('skills/tdd'));
+  ok('add', 'pstack/tdd');
+  assert.deepEqual([read(guide), read(work)], before);
+});
+
+test('configuration-only preview names the changed selection and preserves the plugin version', async t => {
+  const { dev, file, mirrors, ok } = fixture(t);
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack = { repository: 'example/pstack', path: 'skills', mode: 'all', exclude: [] };
+  write(file('catalog.json'), '["pstack/tdd"]');
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  ok('sync');
+  const version = json(file('.claude-plugin/plugin.json')).version;
+  settings.sources.pstack.exclude.push('tdd');
+  const pending = JSON.stringify(settings);
+  write(file('shelf.yaml'), pending);
+  const preview = ok('add', 'pstack/tdd', '--dry-run');
+  assert.match(preview, /shelf.yaml.*pstack.exclude.*移除.*tdd/);
+  assert.doesNotMatch(preview, /没有内容变化/);
+  await manage(dev, 'add', ['pstack/tdd'], { mirrors }, async () => false);
+  assert.equal(read(file('shelf.yaml')), pending);
+  assert.match(ok('add', 'pstack/tdd'), /shelf.yaml.*pstack.exclude/);
+  assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, []);
+  assert.equal(json(file('.claude-plugin/plugin.json')).version, version);
+});
+
+test('renamed mandatory calls still block offline removal and a full sync', t => {
+  const { file, mirrors, repo, pack, source, ok, fail } = bundleFixture(t);
+  write(join(pack, 'skills/poteto-mode/SKILL.md'), skill('poteto-mode', 'Use **unslop**.'));
+  write(join(pack, 'skills/unslop/SKILL.md'), skill('unslop'));
+  write(join(source('matt', 'unslop'), 'SKILL.md'), skill('unslop'));
+  commit(repo);
+  commit(join(mirrors, 'matt'));
+  ok('add', 'pstack/unslop', 'matt/unslop');
+  assert.match(read(file('skills/poteto-mode/SKILL.md')), /\*\*pstack-unslop\*\*/);
+  const before = read(file('shelf.lock.json'));
+  const missing = /poteto-mode 缺少必需项 pstack\/unslop/;
+  fail(missing, 'remove', 'pstack/unslop', '--yes');
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack.exclude = ['unslop'];
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  fail(missing, 'sync', '--yes');
+  assert.equal(read(file('shelf.lock.json')), before);
+});
+
+test('shared and native role entries follow their owners across removal, rollback and restoration', async t => {
+  const { dev, file, mirrors, ok, home } = bundleFixture(t);
+  const active = file('agents/comment-sicko.md');
+  const other = file('agents/poteto-agent.md');
+  const personal = file('agents/mine.md');
+  const shared = join(home, '.claude/agents/comment-sicko.md');
+  const original = read(active);
+  write(personal, 'my own agent');
+  ok('sync');
+  commit(dev);
+  ok('install');
+  assert.equal(read(shared), original);
+  const args = ['remove', 'pstack/no-comments'];
+  assert.match(ok(...args, '--dry-run'), /停用.*comment-sicko/);
+  assert.equal(read(active), original);
+  await assert.rejects(manage(dev, 'remove', args.slice(1), { mirrors }, async () => {
+    write(active, original + '\n');
+    return true;
+  }), /预览后/);
+  assert.equal(read(active), original + '\n');
+  write(active, original);
+  ok(...args);
+  assert.ok(!exists(active) && exists(other));
+  commit(dev);
+  ok('update');
+  assert.ok(!exists(shared));
+  assert.ok(exists(join(home, '.claude/agents/poteto-agent.md')));
+  ok('remove', 'pstack/poteto-mode');
+  assert.ok(!exists(other));
+  assert.equal(read(personal), 'my own agent');
+  ok('add', 'pstack/no-comments', 'pstack/poteto-mode');
+  commit(dev);
+  ok('update');
+  assert.equal(read(active), original);
+  assert.equal(read(shared), original);
+  assert.equal(read(personal), 'my own agent');
+  ok('uninstall');
+});
+
+test('a lost inactive role stops reactivation before the associated skill is published', t => {
+  const { file, ok, fail } = bundleFixture(t);
+  ok('sync');
+  ok('remove', 'pstack/no-comments');
+  remove(file('adapters/inactive-roles/comment-sicko.md'));
+  fail(/缺少.*comment-sicko/, 'add', 'pstack/no-comments', '--yes');
+  assert.ok(!exists(file('skills/no-comments')));
+});
+
+test('unknown content in a plugin role destination is never moved or overwritten', t => {
+  const { file, ok, fail } = bundleFixture(t);
+  ok('sync');
+  const role = file('agents/comment-sicko.md');
+  write(role, 'mine');
+  fail(/角色/, 'remove', 'pstack/no-comments', '--yes');
+  assert.equal(read(role), 'mine');
+  assert.ok(exists(file('skills/no-comments')));
+});
+
+test('official pstack resources follow selected capabilities in either selection mode', t => {
+  const { file, names, ok, repo, pack } = bundleFixture(t);
+  write(join(pack, 'skills/tdd/SKILL.md'), skill('tdd'));
+  commit(repo);
+  ok('sync');
+  const lock = read(file('shelf.lock.json'));
+  const resources = file('upstream/pstack.lock.json');
+  const bundle = read(resources);
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack = { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'select', include: names };
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  assert.match(ok('sync'), /没有内容变化/);
+  assert.equal(read(file('shelf.lock.json')), lock);
+  assert.equal(read(resources), bundle);
+  ok('add', 'pstack/tdd');
+  ok('remove', ...names.map(name => 'pstack/' + name));
+  assert.ok(exists(file('skills/tdd/SKILL.md')));
+  assert.ok(!exists(resources) && !exists(file('upstream/pstack')));
+  ok('add', 'pstack/poteto-mode');
+  assert.equal(read(resources), bundle);
+  assert.match(read(file('skills/poteto-mode/SKILL.md')), /adapters\/pstack.md/);
+});
+
+test('excluding all pstack skills offline retires the bundle until a dependent skill is selected', t => {
+  const { ok, file, names, mirrors } = bundleFixture(t);
+  ok('sync');
+  const offline = mirrors + '-offline';
+  fs.renameSync(mirrors, offline);
+  ok('remove', ...names.map(name => 'pstack/' + name));
+  assert.ok(!exists(file('upstream/pstack.lock.json')) && !exists(file('upstream/pstack')));
+  fs.renameSync(offline, mirrors);
+  assert.match(ok('sync'), /没有内容变化/);
+  ok('add', 'pstack/poteto-help');
+  assert.ok(exists(file('upstream/pstack/README.md')));
+});
+
+test('bundle gates companion changes, verifies releases and manages only its own role files', t => {
+  const { file, home, repo, pack, dev, ok, fail, release, approval } = bundleFixture(t);
   const personal = join(home, '.claude/agents/comment-sicko.md');
   write(personal, 'mine');
   ok('sync');

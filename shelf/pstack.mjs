@@ -1,7 +1,29 @@
 import { dirname, join } from 'node:path';
 import { check, copyFiles, encode, exists, files, fingerprint, json, read, write } from './common.mjs';
 import { scriptApproval, scriptFiles, scriptHashes } from './scripts.mjs';
-import { adapterPath, adapters, bundleFiles, bundleLock, bundlePath } from './pstack-rules.mjs';
+import { adapterPath, adapters, bundleFiles, bundleLock, bundlePath, pluginRoles } from './pstack-rules.mjs';
+
+export function stageRoles(root, staging, selected, paths, actions) {
+  for (const { name, owner, active, inactive } of pluginRoles) {
+    const enabled = selected.has(owner);
+    const from = enabled ? inactive : active;
+    const to = enabled ? active : inactive;
+    if (!exists(join(root, from))) {
+      if (enabled && exists(join(root, adapterPath))) {
+        check(exists(join(root, active)), '缺少角色文件，请从 Git 恢复 ' + inactive + ' 或 ' + active);
+      }
+      continue;
+    }
+    check(!exists(join(root, to)), '角色文件已占用 ' + to);
+    const text = read(join(root, from));
+    check(text.split(/\r?\n/).includes('name: ' + name) && text.includes('upstream/pstack/' + active),
+      '角色文件来源不明，保留现场 ' + from);
+    write(join(staging, to), text);
+    paths.add(from);
+    paths.add(to);
+    actions.push(`${enabled ? '启用' : '停用'}共享版和原生插件角色 ${name} · ${owner}`);
+  }
+}
 
 export function verifiedBundle(root, include) {
   const record = json(join(root, bundleLock));
@@ -14,12 +36,10 @@ export function verifiedBundle(root, include) {
 
 export function stageBundle({ root, staging, origins, bundled, refresh }) {
   const old = verifiedBundle(root);
-  if (!refresh && old) {
-    check(bundled, '整包模式已变化，请先使用 sync 核对配套资源');
-    return;
-  }
+  if (!bundled) return old && { action: '移除 pstack 整包配套' };
+  if (!refresh && old) return;
   const origin = origins.find(item => item.bundled);
-  if (!origin) return old && { action: '移除 pstack 整包配套' };
+  check(origin, '缺少 pstack 配套，请先使用 sync 核对配套资源');
 
   const source = dirname(origin.skillRoot);
   const dest = join(staging, bundlePath);

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, dirname, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { check, exists, files, git, json, read, remove, validName } from './common.mjs';
-import { isBundle, pstackRules } from './pstack-rules.mjs';
+import { isOfficialPstack, needsBundle, pstackRules } from './pstack-rules.mjs';
 import { dependencies } from './references.mjs';
 import { scriptFiles } from './scripts.mjs';
 
@@ -32,7 +32,6 @@ export function config(root) {
   check(sources && !Array.isArray(sources) && Object.keys(sources).length, 'shelf.yaml 缺少 sources');
   const selected = new Set();
   const baseline = json(join(root, 'catalog.json'), []);
-  const bundled = isBundle(sources.pstack);
   for (const [source, entry] of Object.entries(sources)) {
     validName(source);
     check(/^[\w-]+\/[\w.-]+$/.test(entry?.repository) &&
@@ -64,14 +63,14 @@ export function config(root) {
       for (const id of listed) selected.add(id);
     }
   }
-  return { sources, selected, document, baseline, bundled };
+  return { sources, selected, document, baseline, bundled: needsBundle(sources, selected) };
 }
 
 export function recordSelection(settings, selected) {
   const { sources, baseline } = settings;
   const document = settings.document.clone();
   const updated = new Set(baseline);
-  let changed = false;
+  const changes = [];
   for (const [source, entry] of Object.entries(sources)) {
     const belongs = id => id.startsWith(source + '/');
     const all = entry.mode === 'all';
@@ -82,13 +81,16 @@ export function recordSelection(settings, selected) {
     }
     const ids = all ? [...updated].filter(id => belongs(id) && !selected.has(id)) : chosen;
     const names = ids.map(id => id.split('/')[1]);
-    if (names.length !== entry[field].length || names.some(name => !entry[field].includes(name))) {
-      document.setIn(['sources', source, field], names);
-      changed = true;
-    }
+    const added = names.filter(name => !entry[field].includes(name));
+    const removed = entry[field].filter(name => !names.includes(name));
+    if (!added.length && !removed.length) continue;
+    document.setIn(['sources', source, field], names);
+    if (added.length) changes.push(`shelf.yaml · ${source}.${field} 增加 ${added.join('、')}`);
+    if (removed.length) changes.push(`shelf.yaml · ${source}.${field} 移除 ${removed.join('、')}`);
   }
   return {
-    yaml: changed ? String(document) : null,
+    changes,
+    yaml: changes.length ? String(document) : null,
     catalog: updated.size === baseline.length ? null : [...updated].sort()
   };
 }
@@ -131,44 +133,38 @@ export function inspect(origin, folder, originalName) {
     .replace(/^["']|["']$/g, '').replace(/\p{Cc}/gu, '');
   const id = source + '/' + name;
   const item = {
-    id, source, name, description, folder, paths, scripts: scriptFiles(folder, paths),
-    repo, repository, revision, bundled, knownNames, record,
+    id, source, name, description, folder, paths,
+    scripts: record ? Object.keys(record.scripts) : scriptFiles(folder, paths),
+    repo, repository, revision, bundled, knownNames, record, aliases: origin.aliases,
     path: record ? record.path : relative(repo, folder).split('\\').join('/')
   };
   const rules = source === 'pstack' ? pstackRules(name, bundled) : { required: required[id] };
   const { capabilities = [], unsupported, risk = riskNotes[id] } = rules;
   return {
-    ...item, ...dependencies(item, rules),
+    ...item, ...dependencies(item, rules), directory: rules.directory, titlePrefix: rules.titlePrefix,
     capabilities, unsupported, support: capabilities.join('、'),
     risk: risk ?? '未知脚本或动态指令，请核对用途、触发时机、网络和写入权限。'
   };
 }
 
 export function reviewedSkills(root, settings, previous) {
-  const aliases = new Map(Object.entries(previous).map(([id, record]) =>
-    [id.split('/')[0] + '/' + record.name, id]));
-  const originalId = id => aliases.get(id) ?? id;
-  const known = new Map();
-  for (const id of [...settings.baseline, ...aliases.keys(), ...Object.keys(previous)]) {
+  const bySource = new Map();
+  for (const id of [...settings.baseline, ...Object.keys(previous)]) {
     const [source, name] = id.split('/');
-    if (!known.has(source)) known.set(source, new Set());
-    known.get(source).add(name);
+    if (!bySource.has(source)) bySource.set(source, { knownNames: new Set(), aliases: new Map() });
+    const { knownNames, aliases } = bySource.get(source);
+    knownNames.add(name);
+    if (previous[id]) aliases.set(previous[id].name, name);
   }
   const reviewed = new Map();
   for (const [id, record] of Object.entries(previous)) {
     const [source, original] = id.split('/');
     const folder = join(root, 'skills', validName(record.name));
     check(exists(join(folder, 'SKILL.md')), id + ' 有本地改动或缺失');
-    const item = inspect({
-      source, repo: root, record, knownNames: known.get(source),
-      bundled: settings.bundled && source === 'pstack'
-    }, folder, original);
-    reviewed.set(id, {
-      ...item,
-      dependencies: item.dependencies.map(originalId),
-      optional: item.optional.map(originalId),
-      references: new Map([...item.references].map(([dep, path]) => [originalId(dep), path]))
-    });
+    reviewed.set(id, inspect({
+      source, repo: root, record, ...bySource.get(source),
+      bundled: source === 'pstack' && isOfficialPstack(settings.sources.pstack)
+    }, folder, original));
   }
   return reviewed;
 }
@@ -184,7 +180,12 @@ export function withCatalog(settings, mirrors, action) {
       origins.push(origin);
       const folders = discover(origin.skillRoot);
       origin.knownNames = new Set(folders.map(folder => basename(folder)));
-      origin.bundled = settings.bundled && source === 'pstack';
+      for (const [id, record] of Object.entries(settings.previous ?? {})) {
+        if (!id.startsWith(source + '/')) continue;
+        origin.knownNames.add(id.split('/')[1]);
+        for (const dep of record.omitted ?? []) origin.knownNames.add(dep.split('/')[1]);
+      }
+      origin.bundled = source === 'pstack' && isOfficialPstack(entry);
       for (const folder of folders) {
         const item = inspect(origin, folder);
         check(!catalog.has(item.id), `上游内部重名 ${item.id}`);
@@ -203,7 +204,7 @@ export function details(item) {
     item.id + '  ' + item.description,
     `https://github.com/${item.repository}/tree/${item.revision}/${item.path}`,
     '必需技能 ' + (item.dependencies.join('、') || '未发现'),
-    '条件依赖 ' + (item.optional.join('、') || '未发现'),
+    (item.directory ? '帮助目录 ' : '条件依赖 ') + (item.optional.join('、') || '未发现'),
     '专用能力 ' + (item.unsupported || item.support || '未发现'),
     '目录内容 ' + item.paths.join('、'),
     item.scripts.length ? `⚠ ${item.risk}\n${item.scripts.join('、')}` : '未发现附带脚本'

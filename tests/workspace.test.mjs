@@ -33,6 +33,27 @@ function upstream(mirrors, source, skills, pack = '') {
     '-c', 'commit.gpgSign=false', 'commit', '-q', '-m', 'fixture');
 }
 
+test('catalog queries skip local skill content and rejected removals stage no copies', async t => {
+  const { dev, mirrors } = workspace(t);
+  upstream(mirrors, 'matt', { reader: '[test](../tdd/SKILL.md)', tdd: 'testing', other: 'extra' });
+  const sources = { matt: { repository: 'example/matt', path: 'skills', include: ['reader', 'tdd', 'other'] } };
+  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  for (const path of manifests) write(join(dev, path), '{"version":"1.0.0"}');
+  await manage(dev, 'sync', [], { mirrors, yes: true });
+  const local = join(dev, 'skills/tdd/SKILL.md');
+  const originalRead = fs.readFileSync;
+  const reads = t.mock.method(fs, 'readFileSync', originalRead);
+  const copies = t.mock.method(fs, 'copyFileSync', fs.copyFileSync);
+  const preview = { mirrors, dryRun: true };
+  for (const command of ['info', 'search']) await manage(dev, command, ['matt/tdd'], preview);
+  assert.ok(!reads.mock.calls.some(call => call.arguments[0] === local));
+  await assert.rejects(manage(dev, 'remove', ['matt/tdd'], preview), /缺少必需项/);
+  assert.equal(copies.mock.callCount(), 0);
+  await manage(dev, 'remove', ['matt/other'], preview);
+  assert.ok(!copies.mock.calls.some(call => call.arguments[0] === local));
+  assert.equal(read(local), '---\nname: tdd\n---\ntesting\n');
+});
+
 test('a concurrent note survives rollback alongside the original skill', async t => {
   const { dev, mirrors } = workspace(t);
   upstream(mirrors, 'pstack', { tdd: 'first', 'poteto-mode': 'Call /tdd' }, 'pstack');
@@ -228,11 +249,11 @@ test('only the bundled source gets the pstack adapter, including when the publis
 
 test('identical scripts in a bundle and a skill require independent approval and publish together', async t => {
   const { dev, mirrors } = workspace(t);
-  upstream(mirrors, 'pstack', { sample: 'body' }, 'pstack');
+  upstream(mirrors, 'pstack', { sample: 'body', arena: 'requires adapter' }, 'pstack');
   const repo = join(mirrors, 'pstack');
   const sources = { pstack: { repository: 'cursor/plugins', path: 'pstack/skills', mode: 'all', exclude: [] } };
   write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
-  write(join(dev, 'catalog.json'), '["pstack/sample"]');
+  write(join(dev, 'catalog.json'), '["pstack/sample","pstack/arena"]');
   const contents = '#!/bin/sh\nexit 42\n';
   for (const base of ['pstack', 'pstack/skills/sample']) write(join(repo, base, 'scripts/check'), contents);
   git(repo, 'add', '-A');

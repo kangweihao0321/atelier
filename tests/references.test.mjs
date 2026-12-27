@@ -6,6 +6,11 @@ import { join } from 'node:path';
 import { inspect, withCatalog } from '../shelf/catalog.mjs';
 import { adaptEntry } from '../shelf/pstack.mjs';
 import { git, read, remove, write } from '../shelf/common.mjs';
+import { referenceEdits } from '../shelf/references.mjs';
+
+function rewriteReferences(item, folder, ...args) {
+  for (const [file, text] of referenceEdits(item, folder, ...args)) write(join(folder, file), text);
+}
 
 function fixture(t) {
   const base = fs.mkdtempSync(join(tmpdir(), 'skill-references-'));
@@ -75,7 +80,6 @@ test('removal reports the caller, relevant playbook and affected role even on re
 });
 
 test('same-name references in playbooks, guides and invocations round-trip without rewriting unrelated prose', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const catalog = await fixture(t);
   const item = catalog.get('pstack/poteto-mode');
   const playbook = join(item.folder, 'playbooks/bug-fix.md');
@@ -125,7 +129,6 @@ test('TypeScript best practices require the type system principle even when it i
 });
 
 test('prose, examples and metadata stay intact and do not create dependencies', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const body = [
@@ -154,7 +157,6 @@ test('prose, examples and metadata stay intact and do not create dependencies', 
 });
 
 test('real commands, links and explicit skill calls share locations and round-trip after examples', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const text = [
@@ -180,7 +182,6 @@ test('real commands, links and explicit skill calls share locations and round-tr
 });
 
 test('explicit skill lists preserve calls without treating quoted prose as commands', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const text = [
@@ -203,7 +204,6 @@ test('explicit skill lists preserve calls without treating quoted prose as comma
 });
 
 test('commands in descriptions and agent prompts remain callable after a rename', async t => {
-  const { rewriteReferences } = await import('../shelf/references.mjs');
   const sample = (await fixture(t)).get('pstack/sample');
   const file = join(sample.folder, 'SKILL.md');
   const prompt = join(sample.folder, 'agents/openai.yaml');
@@ -223,4 +223,59 @@ test('commands in descriptions and agent prompts remain callable after a rename'
   rewriteReferences(multiline, sample.folder, names, new Set());
   assert.ok(read(file).includes('Run /pstack-tdd now.\nmetadata:\n  label: "/tdd"'));
   assert.ok(read(prompt).includes('Run $pstack-teach now.\n  display_name: "$teach"'));
+});
+
+test('nested links keep their target and fragment after a collision, removal and restore', async t => {
+  const sample = (await fixture(t)).get('pstack/sample');
+  const file = join(sample.folder, 'docs/guide.md');
+  const text = [
+    '[guide](../../tdd/SKILL.md#red)',
+    '[more](../../tdd/SKILL.md)',
+    'Read `../../tdd/SKILL.md#red`.',
+    '[local](../tdd/SKILL.md) and [external](../../../tdd/SKILL.md)'
+  ].join('\n');
+  write(file, text);
+  const item = inspect(sample, sample.folder);
+  assert.equal(item.references.get('pstack/tdd'), 'docs/guide.md#1');
+  const both = new Map([['pstack/tdd', 'pstack-tdd'], ['matt/tdd', 'matt-tdd']]);
+  rewriteReferences(item, sample.folder, both, new Set());
+  const renamed = [
+    '[guide](../../pstack-tdd/SKILL.md#red)',
+    '[more](../../pstack-tdd/SKILL.md)',
+    'Read `../../pstack-tdd/SKILL.md#red`.',
+    '[local](../tdd/SKILL.md) and [external](../../../tdd/SKILL.md)'
+  ].join('\n');
+  assert.equal(read(file), renamed);
+  const retained = { ...item, record: {} };
+  const matt = new Map([['matt/tdd', 'tdd']]);
+  rewriteReferences(retained, sample.folder, matt, new Set(), both);
+  assert.match(read(file), /未收录 pstack\/tdd/);
+  assert.doesNotMatch(read(file), /\[(guide|more)\]\(/);
+  assert.ok(read(file).endsWith('[local](../tdd/SKILL.md) and [external](../../../tdd/SKILL.md)'));
+  rewriteReferences(retained, sample.folder, both, new Set(), matt);
+  assert.equal(read(file), renamed);
+  rewriteReferences(retained, sample.folder, new Map([['pstack/tdd', 'tdd']]), new Set(), both);
+  assert.equal(read(file), text);
+});
+
+test('nested list commands stay callable without changing quoted fences or indented examples', async t => {
+  const sample = (await fixture(t)).get('pstack/sample');
+  const file = join(sample.folder, 'SKILL.md');
+  const text = [
+    '---', 'name: sample', '---',
+    '- Parent', '  - Child', '    - Run /tdd', '',
+    'Outside the list', '', '    echo /teach', '    - Run /teach', '',
+    '> ```sh', '> echo /teach', '> ```',
+    '> > ~~~md', '> > [test](../teach/SKILL.md)', '> > ~~~',
+    '```md', '> ```', 'echo /teach', '```',
+    '> ~~~sh', '> echo /teach',
+    'Run /why'
+  ].join('\n');
+  write(file, text);
+  const item = inspect(sample, sample.folder);
+  assert.deepEqual(item.dependencies, []);
+  assert.deepEqual(item.optional, ['pstack/tdd', 'pstack/why']);
+  const names = new Map([['pstack/teach', 'pstack-teach'], ['pstack/tdd', 'pstack-tdd'], ['pstack/why', 'pstack-why']]);
+  rewriteReferences(item, sample.folder, names, new Set());
+  assert.equal(read(file), text.replace('/tdd', '/pstack-tdd').replace('/why', '/pstack-why'));
 });

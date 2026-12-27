@@ -2,6 +2,12 @@ import { json } from './common.mjs';
 
 export const defaultLayout = json(new URL('./install-layout.json', import.meta.url));
 export const { roles } = defaultLayout;
+export const pluginRoles = Object.entries(roles).map(([name, owner]) => ({
+  name, owner: 'pstack/' + owner,
+  active: 'agents/' + name + '.md',
+  inactive: 'adapters/inactive-roles/' + name + '.md'
+}));
+export const rolePaths = pluginRoles.flatMap(role => [role.active, role.inactive]);
 export const bundlePath = 'upstream/pstack';
 export const bundleLock = bundlePath + '.lock.json';
 export const adapterPath = 'adapters/pstack.md';
@@ -13,8 +19,8 @@ export const bundleFiles = [
   'automations/benny/README.md', 'assets/logo.png'
 ];
 
-export const isBundle = source => source?.mode === 'all' &&
-  source.repository === 'cursor/plugins' && source.path === 'pstack/skills';
+export const isOfficialPstack = source =>
+  source?.repository === 'cursor/plugins' && source.path === 'pstack/skills';
 
 const bundleOnly = {
   'poteto-mode': '依赖 poteto-agent、角色配置与整套工作流',
@@ -43,6 +49,11 @@ export const adapters = {
   'show-me-your-work': '决策记录与会话历史',
   'swarm': '多工作区委派'
 };
+
+export function needsBundle(sources, selected) {
+  return isOfficialPstack(sources.pstack) &&
+    Object.keys(adapters).some(name => selected.has('pstack/' + name));
+}
 
 const workflowRules = {
   'poteto-mode': { requiredIfReferenced: ['unslop'], titlePrefix: 'principle-' },

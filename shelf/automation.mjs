@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { digest, exists, git, json, read } from './common.mjs';
 import { pathToFileURL } from 'node:url';
+import { rolePaths } from './pstack-rules.mjs';
 
 function gh(...args) {
   return execFileSync('gh', args, { encoding: 'utf8', timeout: 90000 }).trim();
@@ -93,7 +94,9 @@ function managedText(pr) {
 }
 
 function review(cwd, summary) {
-  git(cwd, 'add', '-A', '--', 'skills', 'licenses', ':(glob)upstream/**', 'shelf.lock.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json');
+  const roles = git(cwd, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...rolePaths);
+  git(cwd, 'add', '-A', '--', 'skills', 'licenses', ':(glob)upstream/**', 'shelf.lock.json',
+    '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', ...roles.split('\0').filter(Boolean));
   const tree = git(cwd, 'write-tree');
   const key = changeKey(cwd, 'HEAD', tree);
   const prs = JSON.parse(gh('pr', 'list', '--state', 'all', '--head', branch, '--limit', '50',
