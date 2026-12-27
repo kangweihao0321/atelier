@@ -96,6 +96,29 @@ for (const [removed, kept] of [['pstack', 'matt'], ['matt', 'pstack']]) {
   });
 }
 
+test('selection keeps reviewed files and approval when a newer upstream skill needs a script', t => {
+  const { root, mirrors, run, lock } = fixture(t);
+  const before = lock();
+  const source = join(mirrors, 'matt');
+  write(join(source, 'skills/tdd/new.sh'), 'echo unreviewed\n');
+  commit(source);
+  const revision = git(source, 'rev-parse', 'HEAD');
+  assert.ok(run('info', ['matt/tdd']).includes(revision));
+  const selection = run('select', [], { input: '/matt/tdd\ri\r' });
+  assert.ok(selection.includes(before['matt/tdd'].revision));
+  assert.doesNotMatch(selection, /new\.sh/);
+  assert.deepEqual(lock(), before);
+  run('remove', ['pstack/tdd']);
+  const retained = lock()['matt/tdd'];
+  assert.equal(retained.name, 'tdd');
+  assert.equal(retained.revision, before['matt/tdd'].revision);
+  assert.equal(retained.upstream, before['matt/tdd'].upstream);
+  assert.deepEqual(retained.scripts, {});
+  assert.equal(fs.existsSync(join(root, 'skills/tdd/new.sh')), false);
+  assert.match(run('sync', ['--dry-run']), /new\.sh[\s\S]*--approve-scripts/);
+  assert.deepEqual(lock()['matt/tdd'], retained);
+});
+
 test('an unrelated offline edit preserves unavailable calls without a local catalog', t => {
   const { root, mirrors, run } = fixture(t);
   fs.renameSync(mirrors, join(root, 'offline'));
