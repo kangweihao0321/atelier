@@ -390,6 +390,15 @@ test('shared and native role entries follow their owners across removal, rollbac
   ok('uninstall');
 });
 
+test('a lost inactive role stops reactivation before the associated skill is published', t => {
+  const { file, ok, fail } = bundleFixture(t);
+  ok('sync');
+  ok('remove', 'pstack/no-comments');
+  remove(file('adapters/inactive-roles/comment-sicko.md'));
+  fail(/缺少.*comment-sicko/, 'add', 'pstack/no-comments', '--yes');
+  assert.ok(!exists(file('skills/no-comments')));
+});
+
 test('unknown content in a plugin role destination is never moved or overwritten', t => {
   const { file, ok, fail } = bundleFixture(t);
   ok('sync');
