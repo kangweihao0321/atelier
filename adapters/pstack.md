@@ -13,7 +13,7 @@ Use these paths even when the upstream text names a Cursor installation.
 - Resolve a sibling skill to `<root>/skills/<name>/SKILL.md`. Use the final name in `<root>/shelf.lock.json` under `pstack/<name>` if renamed. If absent, report the missing skill and stop that step.
 - Resolve the pstack README, docs, agents, assets and automations under `<root>/upstream/pstack/`. Links to skills from those files refer to the shared skills directory above.
 - For a worker, pass the real skill path, the root, and `<root>/skills/poteto-mode/worker.md`. Use the two registered roles only for an explicitly authorized delegation. Read the relevant role file if a registered role is unavailable. Do only work permitted to the current session. Label a serial self-check as such, and report unavailable independent checks.
-- Never infer permission to run bundled code from installation. Check runtime, network and write requirements first. Run scripts that install dependencies from an isolated working copy of the script directory outside the managed checkout. Keep credentials and transcripts out of generated reports.
+- Never infer permission to run bundled code from installation. Check runtime, network and write requirements first. Run scripts that install dependencies from an isolated working copy of the script directory outside the managed checkout. For shared installs, keep runtime copies, generated files and logs under `~/.local/state/skill-shelf/runtime/`. Keep credentials and transcripts out of generated reports.
 
 ## Codex
 
