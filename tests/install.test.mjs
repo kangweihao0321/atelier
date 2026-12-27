@@ -116,6 +116,17 @@ test('the installed CLI uses target role declarations in one update and diagnose
   ok('update');
   ok('status');
   assert.equal(read(roles[0].path), 'review');
+  const restored = json(state);
+  restored.links = restored.links.filter(link => link.path !== roles[0].path);
+  write(state, encode(restored));
+  const missing = run('update');
+  assert.equal(missing.status, 1, missing.output);
+  assert.match(missing.output, /--adopt-links/);
+  ok('update', { flags: ['--adopt-links'] });
+  ok('status');
+  assert.equal(read(roles[0].path), 'review');
+  ok('uninstall');
+  assert.equal(exists(roles[0].path), false);
 });
 
 test('interruption while preparing an install leaves a recoverable lock', t => {
@@ -414,4 +425,35 @@ test('an unrelated dangling client or legacy directory is reported and left alon
   ok('uninstall');
   assert.equal(exists(other), false);
   for (const path of broken) assert.ok(fs.lstatSync(path).isSymbolicLink());
+});
+
+test('unrecorded links require explicit adoption and a third-party target stays independent', t => {
+  const { home, repo, state, run, ok } = fixture(t);
+  ok('install');
+  const recorded = json(state);
+  const [lost, foreign] = recorded.links.splice(0, 2);
+  write(state, encode(recorded));
+  const other = join(home, 'external/demo');
+  fs.cpSync(join(repo, 'skills/demo'), other, { recursive: true });
+  fs.unlinkSync(foreign.path);
+  directoryLink(other, foreign.path);
+  for (const command of ['status', 'update', 'update', 'uninstall']) {
+    const result = run(command);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /update --adopt-links/);
+    assert.ok(result.output.includes(lost.path));
+    assert.deepEqual(json(state), recorded);
+    assert.match(read(join(lost.path, 'SKILL.md')), /Hello/);
+  }
+  const preview = ok('update', { flags: ['--adopt-links', '--dry-run'] });
+  assert.match(preview, /接管/);
+  assert.deepEqual(json(state), recorded);
+  ok('update', { flags: ['--adopt-links'] });
+  const managed = json(state).links;
+  assert.ok(managed.some(item => item.path === lost.path));
+  assert.ok(!managed.some(item => item.path === foreign.path));
+  ok('status');
+  ok('uninstall');
+  assert.equal(exists(lost.path), false);
+  assert.equal(fs.realpathSync(foreign.path), fs.realpathSync(other));
 });
