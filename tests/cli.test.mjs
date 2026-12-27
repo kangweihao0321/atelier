@@ -380,3 +380,31 @@ test('script approval covers a specific commit and payload, not a boolean or unr
   assert.equal(read(file('skills/script/test.sh')), '# revised fixture');
   assert.ok(!exists(file('SHOULD_NEVER_RUN')));
 });
+
+test('a failed sync restores already replaced entries and keeps rollback material if a path was reclaimed', async t => {
+  const { prepare, dev, mirrors, file } = fixture(t);
+  prepare();
+  const skill = file('skills/tdd');
+  const original = fingerprint(skill);
+  const rename = fs.renameSync;
+  let occupied = false;
+  fs.renameSync = (from, to) => {
+    if (from === file('shelf.lock.json')) {
+      if (occupied) write(join(skill, 'user.txt'), 'keep');
+      throw new Error('simulated write failure');
+    }
+    return rename(from, to);
+  };
+  try {
+    await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /simulated write failure/);
+    assert.equal(fingerprint(skill), original);
+    occupied = true;
+    await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /保留恢复材料/);
+    const backup = fs.readdirSync(dev).find(name => name.startsWith('.shelf-rollback-'));
+    assert.equal(fingerprint(join(dev, backup, 'skills/tdd')), original);
+    assert.equal(read(join(skill, 'user.txt')), 'keep');
+    await assert.rejects(manage(dev, 'remove', ['matt/tdd'], { mirrors, yes: true }), /上次同步尚未恢复/);
+  } finally {
+    fs.renameSync = rename;
+  }
+});

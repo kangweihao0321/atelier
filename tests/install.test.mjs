@@ -266,3 +266,18 @@ test('one update from the installed CLI includes a newly declared client without
   assert.equal(run('update').status, 1);
   assert.ok(exists(path));
 });
+
+test('a complete pre-schema installation remains usable and migrates in the next normal update', t => {
+  const { state, ok, run } = fixture(t);
+  ok('install');
+  const original = json(state);
+  delete original.schemaVersion;
+  write(state, encode(original));
+  ok('status');
+  assert.deepEqual(json(state), original);
+  write(state, encode({ ...original, links: original.links.slice(1) }));
+  assert.equal(run('status').status, 1);
+  write(state, encode(original));
+  ok('update');
+  assert.equal(json(state).schemaVersion, 1);
+});
