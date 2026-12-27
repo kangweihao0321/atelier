@@ -1,6 +1,16 @@
 import fs from 'node:fs';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { check, exists, read, validName } from './common.mjs';
+
+// Resolve the existing prefix even when the installer will create the last directories.
+function physical(path, seen = new Set()) {
+  if (fs.existsSync(path)) return fs.realpathSync(path);
+  if (seen.has(path) || dirname(path) === path) return null;
+  seen.add(path);
+  if (exists(path)) return physical(resolve(dirname(path), fs.readlinkSync(path)), seen);
+  const parent = physical(dirname(path), seen);
+  return parent && join(parent, basename(path));
+}
 
 export function discoverAgents(home, isolated, clients) {
   const detected = [];
@@ -68,15 +78,21 @@ export function discoverAgents(home, isolated, clients) {
   if (exists(toml) && /\[plugins\.["']skill-shelf@skill-shelf["']\][^\[]*enabled\s*=\s*true/.test(read(toml))) plugins.push('Codex');
   const preferences = join(claude, 'settings.json');
   if (exists(preferences) && /"skill-shelf@skill-shelf"\s*:\s*true/.test(read(preferences))) plugins.push('Claude Code');
-  // An existing alias of a skill root must not create competing install plans.
-  const physical = path => exists(path) ? fs.realpathSync(path) : path;
   const locations = new Map();
+  const dangling = new Set();
+  for (const path of [...roots, ...legacy.keys()]) {
+    if (exists(path) && !fs.existsSync(path)) dangling.add(path);
+  }
   for (const path of roots) {
+    if (dangling.has(path)) continue;
     const key = physical(path);
-    if (!locations.has(key)) locations.set(key, { directory: path, legacy: [] });
+    if (key && !locations.has(key)) locations.set(key, { directory: path, legacy: [] });
+  }
+  for (const path of dangling) {
+    if (!locations.has(physical(path))) detected.push('跳过失效的客户端目录链接 ' + path);
   }
   for (const [path, owner] of legacy) {
-    if (!locations.has(physical(path))) locations.get(physical(owner))?.legacy.push(path);
+    if (!dangling.has(path) && !locations.has(physical(path))) locations.get(physical(owner))?.legacy.push(path);
   }
   for (const role of roles) role.skills = locations.get(physical(role.skills))?.directory;
   return { groups: [...locations.values()], detected, plugins, roles };
