@@ -1,10 +1,26 @@
 import fs from 'node:fs';
-import { join, dirname } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { check, digest, encode, exists, mkdir, remove } from './common.mjs';
 
 export const manifests = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json'];
 export const lockFile = 'shelf.lock.json';
+
+export function exportInventory(root, path, inventory) {
+  const message = '清单只能导出到开发仓库以外的新文件 ' + path;
+  let parent = dirname(path);
+  let suffix = basename(path);
+  while (!exists(parent)) {
+    check(dirname(parent) !== parent && basename(parent) !== '..', message);
+    suffix = join(basename(parent), suffix);
+    parent = dirname(parent);
+  }
+  const output = join(fs.realpathSync.native(parent), suffix);
+  const location = relative(fs.realpathSync.native(root), output);
+  check((isAbsolute(location) || location.startsWith('..' + sep)) && !exists(output), message);
+  mkdir(dirname(output));
+  fs.writeFileSync(output, encode(inventory), { flag: 'wx' });
+}
 
 function releaseLock(lock, token) {
   if (token) fs.unlinkSync(join(lock, token));

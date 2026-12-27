@@ -4,7 +4,7 @@ import { ask, check, digest, encode, exists, fingerprint, json, mkdir, read, rem
 import { config, details, inspect, recordSelection, withCatalog } from './catalog.mjs';
 import { adaptEntry, bundleLock, scriptHashes, stageBundle } from './pstack.mjs';
 import { matches, select } from './select.mjs';
-import { applyPreview, lockFile, manifests, snapshot, withWriter } from './workspace.mjs';
+import { applyPreview, exportInventory, lockFile, manifests, snapshot, withWriter } from './workspace.mjs';
 import { checkDependencies, rewriteReferences } from './references.mjs';
 
 export function listSkills(root) {
@@ -243,7 +243,7 @@ async function planChanges(root, command, args, options, confirm) {
     if (options.inventory) {
       const inventory = [...catalog.values()].map(({ id, description, repository, path, scripts }) =>
         ({ id, description, url: `https://github.com/${repository}/tree/main/${path}`, scripts: Boolean(scripts.length) }));
-      write(options.inventory, encode(inventory));
+      exportInventory(root, options.inventory, inventory);
     }
     if (command === 'search') {
       for (const item of catalog.values()) {
