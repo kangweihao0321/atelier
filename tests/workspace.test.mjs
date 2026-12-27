@@ -72,7 +72,7 @@ test('a concurrent note survives rollback alongside the original skill', async t
 });
 
 test('a permission change to a skill folder invalidates the preview', {
-  skip: process.platform === 'win32'
+  skip: process.platform === 'win32' && 'Windows does not expose POSIX permission bits on directories'
 }, async t => {
   const { dev, mirrors } = workspace(t);
   const sources = { matt: { repository: 'example/matt', path: 'skills', include: ['tdd'] } };

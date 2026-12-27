@@ -6,8 +6,15 @@ import { check, digest, encode, exists, mkdir, remove } from './common.mjs';
 export const manifests = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json'];
 export const lockFile = 'shelf.lock.json';
 
-// Claim a non-empty directory atomically. A stale owner's unique file can
-// never be the ownership token of a writer that won a concurrent retry.
+function releaseLock(lock, token) {
+  if (token) fs.unlinkSync(join(lock, token));
+  try {
+    fs.rmdirSync(lock);
+  } catch (error) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error;
+  }
+}
+
 export async function withWriter(root, action) {
   const lock = join(root, '.shelf-sync-lock');
   const claim = fs.mkdtempSync(join(root, '.shelf-claim-'));
@@ -17,17 +24,18 @@ export async function withWriter(root, action) {
     if (exists(lock)) {
       check(fs.lstatSync(lock).isDirectory(), '无法识别同步锁 ' + lock);
       const owners = fs.readdirSync(lock);
-      const pid = Number(owners[0]?.split('-')[0]);
-      check(owners.length === 1 && /^\d+-[a-f0-9-]+$/.test(owners[0]) &&
-        Number.isSafeInteger(pid) && pid > 0, '无法识别同步锁 ' + lock);
-      try {
-        process.kill(pid, 0);
-        throw new Error('其他进程正在同步，请稍后重试');
-      } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
+      if (owners.length) {
+        const pid = Number(owners[0].split('-')[0]);
+        check(owners.length === 1 && /^\d+-[a-f0-9-]+$/.test(owners[0]) &&
+          Number.isSafeInteger(pid) && pid > 0, '无法识别同步锁 ' + lock);
+        try {
+          process.kill(pid, 0);
+          throw new Error('其他进程正在同步，请稍后重试');
+        } catch (error) {
+          if (error.code !== 'ESRCH') throw error;
+        }
       }
-      fs.unlinkSync(join(lock, owners[0]));
-      fs.rmdirSync(lock);
+      releaseLock(lock, owners[0]);
     }
     fs.renameSync(claim, lock);
   } finally {
@@ -38,8 +46,7 @@ export async function withWriter(root, action) {
     check(!pending, '上次同步尚未恢复，请核对备份 ' + pending);
     return await action();
   } finally {
-    fs.unlinkSync(join(lock, token));
-    fs.rmdirSync(lock);
+    releaseLock(lock, token);
   }
 }
 
