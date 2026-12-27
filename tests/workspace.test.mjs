@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { exists, git, mkdir, read, remove, write } from '../shelf/common.mjs';
+import { dirname, join, resolve } from 'node:path';
+import { exists, git, json, mkdir, read, remove, write } from '../shelf/common.mjs';
 import { bundleFiles } from '../shelf/pstack-rules.mjs';
 import { manage } from '../shelf/sync.mjs';
 import { manifests, withWriter } from '../shelf/workspace.mjs';
@@ -110,4 +110,71 @@ test('a writer finishing after a retry leaves the new lock intact', async t => {
   });
   await withWriter(dev, () => {});
   assert.equal(read(next), 'active');
+});
+
+function inventoryFixture(t) {
+  const { base, dev, mirrors } = workspace(t);
+  const sources = { matt: { repository: 'example/matt', path: 'skills', include: [] } };
+  write(join(dev, 'shelf.yaml'), JSON.stringify({ sources }));
+  upstream(mirrors, 'matt', { tdd: 'candidate' });
+  const cli = resolve('bin/skill-shelf.mjs');
+  function run(path, mode = '--dry-run') {
+    const result = spawnSync(process.execPath,
+      [cli, 'sync', mode, '--mirrors', mirrors, '--inventory', path], { cwd: dev, encoding: 'utf8' });
+    assert.ifError(result.error);
+    return result;
+  }
+  return { base, dev, run };
+}
+
+test('sync exports the Actions inventory once and previews cannot overwrite it', t => {
+  const { base, run } = inventoryFixture(t);
+  const output = join(base, 'inventory.json');
+  const first = run(output, '--yes');
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(json(output)[0].id, 'matt/tdd');
+  write(output, 'personal');
+  const repeat = run(output);
+  assert.equal(repeat.status, 1, repeat.stdout);
+  assert.equal(read(output), 'personal');
+});
+
+test('a preview cannot create files anywhere inside the workspace', t => {
+  const { dev, run } = inventoryFixture(t);
+  const output = join(dev, 'new/inventory.json');
+  const result = run(output);
+  assert.equal(result.status, 1, result.stdout);
+  assert.ok(!exists(dirname(output)));
+  const manifest = join(dev, 'shelf.yaml');
+  const original = read(manifest);
+  assert.equal(run(manifest).status, 1);
+  assert.equal(read(manifest), original);
+});
+
+test('a directory link outside the workspace cannot redirect exports inside', t => {
+  const { base, dev, run } = inventoryFixture(t);
+  const alias = join(base, 'alias');
+  mkdir(join(dev, 'nested'));
+  fs.symlinkSync(join(dev, 'nested'), alias, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(run(join(alias, 'inventory.json')).status, 1);
+  assert.ok(!exists(join(dev, 'nested/inventory.json')));
+  if (process.platform !== 'win32') {
+    assert.equal(run(alias + '/../inventory.json').status, 1);
+    assert.ok(!exists(join(dev, 'inventory.json')));
+  }
+});
+
+test('an inventory cannot follow an existing link to a missing file', t => {
+  const { base, run } = inventoryFixture(t);
+  const link = join(base, 'inventory.json');
+  const missing = join(base, 'missing');
+  try {
+    fs.symlinkSync(missing, link, 'file');
+  } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    return t.skip('Creating file symlinks requires Windows developer mode or elevated privileges');
+  }
+  assert.equal(run(link).status, 1);
+  assert.ok(!exists(missing));
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
 });
