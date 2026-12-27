@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { git, remove, write } from '../shelf/common.mjs';
+import { git, remove, write } from '../atelier/common.mjs';
 
-const script = resolve('shelf/automation.mjs');
+const script = resolve('atelier/automation.mjs');
 const branch = 'automation/skill-updates';
 
 // Only gh is simulated. Run the published entry point, git pushes and retries in fresh clones.
@@ -28,7 +28,7 @@ const intercept = `
 `;
 
 function fixture(t) {
-  const root = fs.mkdtempSync(join(tmpdir(), 'shelf-automation-'));
+  const root = fs.mkdtempSync(join(tmpdir(), 'atelier-automation-'));
   t.after(() => remove(root));
   const origin = join(root, 'origin.git');
   const main = join(root, 'source');
@@ -42,7 +42,7 @@ function fixture(t) {
   git(main, 'config', 'user.name', 'Fixture');
   git(main, 'config', 'commit.gpgsign', 'false');
   const skill = 'skills/sample/SKILL.md';
-  for (const file of [skill, 'upstream/pstack/README.md', 'licenses/matt.txt', 'shelf.lock.json',
+  for (const file of [skill, 'upstream/pstack/README.md', 'licenses/matt.txt', 'atelier.lock.json',
     '.codex-plugin/plugin.json', '.claude-plugin/plugin.json']) write(join(main, file), 'base\n');
 
   function commit(file, content, destination = 'main') {
@@ -171,9 +171,9 @@ for (const [action, next] of [['update', 'new release'], ['withdrawal', 'base']]
     const pr = open();
     const tree = git(join(main, '..', 'origin.git'), 'rev-parse', pr.headRefOid + '^{tree}');
     pr.body = [
-      '请核对 Files changed，合并后可在本机运行 `skill-shelf update`。',
+      '请核对 Files changed，合并后可在本机运行 `atelier update`。',
       'upstream updated\n维护者补充说明，保留这段文字。',
-      '<!-- shelf-tree ' + tree + ' -->'
+      '<!-- atelier-tree ' + tree + ' -->'
     ].join('\n\n');
     const result = run(next, [pr]);
     assert.equal(head(), pr.headRefOid);

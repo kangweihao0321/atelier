@@ -46,7 +46,7 @@ function settle(home, journal, verifyCheckout, dryRun = false) {
   const lines = read(journal).split('\n').slice(0, -1).map(line => JSON.parse(line));
   const started = lines.shift();
   if (started) {
-    check(/^\.shelf-download-[a-f0-9-]+$/.test(started.download), '无效的暂存目录 ' + journal);
+    check(/^\.atelier-download-[a-f0-9-]+$/.test(started.download), '无效的暂存目录 ' + journal);
     check(!dryRun || lines.length === 0, '上次安装在切换期间中断，请使用新版命令正常运行以恢复 ' + journal);
     const committed = lines.at(-1)?.committed;
     if (committed) lines.pop();
@@ -80,11 +80,11 @@ function settle(home, journal, verifyCheckout, dryRun = false) {
 
 export async function withInstallation(home, dryRun, verifyCheckout, work) {
   mkdir(home);
-  const guard = join(home, '.skill-shelf.installing');
+  const guard = join(home, '.atelier.installing');
   const token = process.pid + '.' + randomUUID() + '.lock';
   const journal = join(guard, 'journal.jsonl');
   claim(guard, token);
-  const download = '.shelf-download-' + randomUUID();
+  const download = '.atelier-download-' + randomUUID();
   function record(entry) {
     fs.appendFileSync(journal, JSON.stringify(entry) + '\n', { flush: true });
   }
@@ -99,7 +99,7 @@ export async function withInstallation(home, dryRun, verifyCheckout, work) {
   function create(path, action) {
     check(!exists(path), '目标已存在 ' + path);
     mkdir(dirname(path));
-    const pending = path + '.shelf-new-' + randomUUID();
+    const pending = path + '.atelier-new-' + randomUUID();
     action(pending);
     move(pending, path, { created: true });
   }

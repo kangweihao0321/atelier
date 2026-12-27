@@ -99,7 +99,7 @@ function withSelection(root, command, args, options, prepare) {
 export async function manage(root, command, args, options, confirm = ask) {
   const writing = !options.dryRun && !['search', 'info'].includes(command);
   const run = () => withSelection(root, command, args, options, async (selection, before) => {
-    const staging = fs.mkdtempSync(join(options.dryRun ? tmpdir() : root, '.shelf-stage-'));
+    const staging = fs.mkdtempSync(join(options.dryRun ? tmpdir() : root, '.atelier-stage-'));
     try {
       const plan = preparePlan(selection, staging);
       const prepared = !options.dryRun && plan.paths.size ? snapshot(staging) : null;

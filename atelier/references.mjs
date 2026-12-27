@@ -64,7 +64,7 @@ function referenceKind(line, name, offset, source, path) {
     if (relative?.[1] === siblingPrefix(path)) return 'link';
   }
   const command = before.match(/(?:^|[\s\[(\x60"'*])[/\$](?:([\w-]+):)?$/);
-  if (command && !after.startsWith('/') && (!command[1] || [source, 'skill-shelf'].includes(command[1]))) {
+  if (command && !after.startsWith('/') && (!command[1] || [source, 'atelier'].includes(command[1]))) {
     return 'command';
   }
   const quote = before.endsWith('**') ? '**' : before.at(-1);

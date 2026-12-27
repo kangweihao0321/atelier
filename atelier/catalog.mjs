@@ -26,10 +26,10 @@ const riskNotes = {
 export function config(root) {
   const packageRoot = exists(join(root, 'node_modules/yaml')) ? join(root, 'package.json') : import.meta.url;
   const { parseDocument } = createRequire(packageRoot)('yaml');
-  const document = parseDocument(read(join(root, 'shelf.yaml')));
+  const document = parseDocument(read(join(root, 'atelier.yaml')));
   check(!document.errors.length, document.errors.join('\n'));
   const { sources } = document.toJS({ maxAliasCount: 0 }) ?? {};
-  check(sources && !Array.isArray(sources) && Object.keys(sources).length, 'shelf.yaml 缺少 sources');
+  check(sources && !Array.isArray(sources) && Object.keys(sources).length, 'atelier.yaml 缺少 sources');
   const selected = new Set();
   const baseline = json(join(root, 'catalog.json'), []);
   for (const [source, entry] of Object.entries(sources)) {
@@ -85,8 +85,8 @@ export function recordSelection(settings, selected) {
     const removed = entry[field].filter(name => !names.includes(name));
     if (!added.length && !removed.length) continue;
     document.setIn(['sources', source, field], names);
-    if (added.length) changes.push(`shelf.yaml · ${source}.${field} 增加 ${added.join('、')}`);
-    if (removed.length) changes.push(`shelf.yaml · ${source}.${field} 移除 ${removed.join('、')}`);
+    if (added.length) changes.push(`atelier.yaml · ${source}.${field} 增加 ${added.join('、')}`);
+    if (removed.length) changes.push(`atelier.yaml · ${source}.${field} 移除 ${removed.join('、')}`);
   }
   return {
     changes,
@@ -170,7 +170,7 @@ export function reviewedSkills(root, settings, previous) {
 }
 
 export function withCatalog(settings, mirrors, action) {
-  const directory = fs.mkdtempSync(join(tmpdir(), 'skill-shelf-'));
+  const directory = fs.mkdtempSync(join(tmpdir(), 'atelier-'));
   const catalog = new Map();
   const origins = [];
   try {

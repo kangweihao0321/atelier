@@ -5,7 +5,7 @@ import { check, digest, encode, exists, mkdir, remove } from './common.mjs';
 import { bundleLock, bundlePath, rolePaths } from './pstack-rules.mjs';
 
 export const manifests = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json'];
-export const lockFile = 'shelf.lock.json';
+export const lockFile = 'atelier.lock.json';
 
 function outsideWorkspace(root, path) {
   const location = relative(root, path);
@@ -38,8 +38,8 @@ function releaseLock(lock, token) {
 }
 
 export async function withWriter(root, action) {
-  const lock = join(root, '.shelf-sync-lock');
-  const claim = fs.mkdtempSync(join(root, '.shelf-claim-'));
+  const lock = join(root, '.atelier-sync-lock');
+  const claim = fs.mkdtempSync(join(root, '.atelier-claim-'));
   const token = process.pid + '-' + randomUUID();
   try {
     fs.writeFileSync(join(claim, token), '');
@@ -64,7 +64,7 @@ export async function withWriter(root, action) {
     if (exists(claim)) remove(claim);
   }
   try {
-    const pending = fs.readdirSync(root).find(name => name.startsWith('.shelf-rollback-'));
+    const pending = fs.readdirSync(root).find(name => name.startsWith('.atelier-rollback-'));
     check(!pending, '上次同步尚未恢复，请核对备份 ' + pending);
     return await action();
   } finally {
@@ -83,7 +83,7 @@ function stamp(path) {
 }
 
 export function snapshot(root) {
-  const paths = ['shelf.yaml', 'catalog.json', lockFile, ...manifests, bundlePath, bundleLock, ...rolePaths];
+  const paths = ['atelier.yaml', 'catalog.json', lockFile, ...manifests, bundlePath, bundleLock, ...rolePaths];
   for (const dir of ['agents', 'adapters', 'adapters/inactive-roles']) {
     const folder = join(root, dir);
     if (exists(folder)) check(fs.lstatSync(folder).isDirectory(), '角色路径需要真实目录 ' + dir);
@@ -110,7 +110,7 @@ function move(from, to) {
 export function applyPreview(root, staging, paths, before, prepared) {
   check(encode([...snapshot(root)]) === encode([...before]), '预览后本地内容变化，请重新检查');
   check(encode([...snapshot(staging)]) === encode([...prepared]), '预览后待写入内容变化，请重新检查');
-  const backup = fs.mkdtempSync(join(root, '.shelf-rollback-'));
+  const backup = fs.mkdtempSync(join(root, '.atelier-rollback-'));
   const undo = [];
   try {
     for (const path of paths) {

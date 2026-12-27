@@ -135,8 +135,8 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
   const { yaml, catalog: baseline, changes } = recordSelection(settings, selected);
   if (yaml) {
     actions.unshift(...changes);
-    paths.add('shelf.yaml');
-    write(join(staging, 'shelf.yaml'), yaml);
+    paths.add('atelier.yaml');
+    write(join(staging, 'atelier.yaml'), yaml);
   }
   if (baseline) {
     actions.unshift('catalog.json · 登记 ' + baseline.filter(id => !settings.baseline.includes(id)).join('、'));

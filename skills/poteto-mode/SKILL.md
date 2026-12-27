@@ -6,7 +6,7 @@ icon: crown
 color: yellow
 ---
 
-> Skill Shelf: On Codex, Claude Code or Antigravity, first read [the client adapter](../../adapters/pstack.md) relative to this real file (resolve directory links). In a shared installation that file is ~/.skill-shelf/adapters/pstack.md. Apply its tool, path and permission mappings to the upstream instructions below.
+> Atelier: On Codex, Claude Code or Antigravity, first read [the client adapter](../../adapters/pstack.md) relative to this real file (resolve directory links). In a shared installation that file is ~/.atelier/adapters/pstack.md. Apply its tool, path and permission mappings to the upstream instructions below.
 
 # Poteto mode
 
