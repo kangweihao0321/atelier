@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { check, digest, encode, exists, mkdir, remove } from './common.mjs';
-import { bundleLock, bundlePath } from './pstack-rules.mjs';
+import { bundleLock, bundlePath, rolePaths } from './pstack-rules.mjs';
 
 export const manifests = ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json'];
 export const lockFile = 'shelf.lock.json';
@@ -83,7 +83,11 @@ function stamp(path) {
 }
 
 export function snapshot(root) {
-  const paths = ['shelf.yaml', 'catalog.json', lockFile, ...manifests, bundlePath, bundleLock];
+  const paths = ['shelf.yaml', 'catalog.json', lockFile, ...manifests, bundlePath, bundleLock, ...rolePaths];
+  for (const dir of ['agents', 'adapters', 'adapters/inactive-roles']) {
+    const folder = join(root, dir);
+    if (exists(folder)) check(fs.lstatSync(folder).isDirectory(), '角色路径需要真实目录 ' + dir);
+  }
   for (const dir of ['skills', 'licenses']) {
     const folder = join(root, dir);
     if (!exists(folder)) continue;

@@ -1,7 +1,24 @@
 import { dirname, join } from 'node:path';
 import { check, copyFiles, encode, exists, files, fingerprint, json, read, write } from './common.mjs';
 import { scriptApproval, scriptFiles, scriptHashes } from './scripts.mjs';
-import { adapterPath, adapters, bundleFiles, bundleLock, bundlePath } from './pstack-rules.mjs';
+import { adapterPath, adapters, bundleFiles, bundleLock, bundlePath, pluginRoles } from './pstack-rules.mjs';
+
+export function stageRoles(root, staging, selected, paths, actions) {
+  for (const { name, owner, active, inactive } of pluginRoles) {
+    const enabled = selected.has(owner);
+    const from = enabled ? inactive : active;
+    const to = enabled ? active : inactive;
+    if (!exists(join(root, from))) continue;
+    check(!exists(join(root, to)), '角色文件已占用 ' + to);
+    const text = read(join(root, from));
+    check(text.split(/\r?\n/).includes('name: ' + name) && text.includes('upstream/pstack/' + active),
+      '角色文件来源不明，保留现场 ' + from);
+    write(join(staging, to), text);
+    paths.add(from);
+    paths.add(to);
+    actions.push(`${enabled ? '启用' : '停用'}共享版和原生插件角色 ${name} · ${owner}`);
+  }
+}
 
 export function verifiedBundle(root, include) {
   const record = json(join(root, bundleLock));

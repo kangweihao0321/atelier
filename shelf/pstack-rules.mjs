@@ -2,6 +2,12 @@ import { json } from './common.mjs';
 
 export const defaultLayout = json(new URL('./install-layout.json', import.meta.url));
 export const { roles } = defaultLayout;
+export const pluginRoles = Object.entries(roles).map(([name, owner]) => ({
+  name, owner: 'pstack/' + owner,
+  active: 'agents/' + name + '.md',
+  inactive: 'adapters/inactive-roles/' + name + '.md'
+}));
+export const rolePaths = pluginRoles.flatMap(role => [role.active, role.inactive]);
 export const bundlePath = 'upstream/pstack';
 export const bundleLock = bundlePath + '.lock.json';
 export const adapterPath = 'adapters/pstack.md';

@@ -58,10 +58,11 @@ function fixture(t) {
     number: 12, author: { login: 'app/github-actions' }, state: 'OPEN',
     baseRefName: 'main', isCrossRepository: false, headRefOid: head(), body
   });
-  function run(content, prs = [], fail = false) {
+  function run(content, prs = [], fail = false, prepare) {
     remove(job);
     git(root, 'clone', '-q', '--depth=1', pathToFileURL(origin).href, job);
     write(join(job, skill), content + '\n');
+    if (prepare) prepare(job);
     write(join(root, 'report.txt'), 'upstream ' + content);
     write(join(root, 'response.json'), JSON.stringify({ prs, fail }));
     write(callsFile, '');
@@ -85,6 +86,22 @@ function fixture(t) {
   }
   return { commit, head, run, ok, main, open };
 }
+
+test('a proposed role move includes both managed paths and excludes personal agents', t => {
+  const { commit, main, ok, head } = fixture(t);
+  const active = 'agents/comment-sicko.md';
+  const inactive = 'adapters/inactive-roles/comment-sicko.md';
+  commit(active, 'role');
+  ok('base', [], false, job => {
+    remove(join(job, active));
+    write(join(job, inactive), 'role\n');
+    write(join(job, 'agents/mine.md'), 'personal');
+  });
+  git(main, 'fetch', 'origin', branch);
+  const paths = git(main, 'ls-tree', '-r', '--name-only', head()).split('\n');
+  assert.ok(paths.includes(inactive));
+  assert.ok(!paths.includes(active) && !paths.includes('agents/mine.md'));
+});
 
 test('post-push outage retries PR creation against the same branch without overwriting it', t => {
   const { run, ok, head } = fixture(t);

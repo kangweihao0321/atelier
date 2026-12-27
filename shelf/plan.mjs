@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { join } from 'node:path';
 import { check, copyFiles, encode, exists, fingerprint, json, read, validName, write } from './common.mjs';
 import { recordSelection } from './catalog.mjs';
-import { adaptEntry, stageBundle } from './pstack.mjs';
+import { adaptEntry, stageBundle, stageRoles } from './pstack.mjs';
 import { bundleLock, bundlePath } from './pstack-rules.mjs';
 import { scriptApproval, scriptHashes } from './scripts.mjs';
 import { lockFile, manifests } from './workspace.mjs';
@@ -45,6 +45,7 @@ export function preparePlan({ root, settings, selected, catalog, origins, previo
   const notes = new Set();
   const risks = [];
   const paths = new Set();
+  stageRoles(root, staging, selected, paths, actions);
   const bundle = stageBundle({ root, staging, origins, bundled: settings.bundled, refresh });
   if (bundle) {
     actions.push(bundle.action);

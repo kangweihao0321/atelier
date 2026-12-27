@@ -226,7 +226,7 @@ export function checkDependencies(items, selected, notes, previous = {}) {
   }
   for (const [role, name] of Object.entries(roles)) {
     const id = 'pstack/' + name;
-    if (previous[id] && !selected.has(id)) notes.add(`移除 ${id} 将停用共享版角色 ${role}`);
+    if (previous[id] && !selected.has(id)) notes.add(`移除 ${id} 将停用关联角色 ${role}`);
   }
   check(!problems.length, problems.join('\n'));
 }
