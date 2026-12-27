@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { git, mkdir, read, remove, write } from '../shelf/common.mjs';
+import { exists, git, mkdir, read, remove, write } from '../shelf/common.mjs';
 import { bundleFiles } from '../shelf/pstack-rules.mjs';
 import { manage } from '../shelf/sync.mjs';
-import { manifests } from '../shelf/workspace.mjs';
+import { manifests, withWriter } from '../shelf/workspace.mjs';
 
 function workspace(t) {
   const base = fs.mkdtempSync(join(tmpdir(), 'shelf workspace-'));
@@ -87,4 +87,27 @@ test('a permission change to a skill folder invalidates the preview', {
     return true;
   }), /预览后/);
   assert.equal(fs.statSync(target).mode & 0o777, 0o700);
+});
+
+test('a retry can take an empty lock but cannot interrupt its new owner', async t => {
+  const { dev } = workspace(t);
+  const lock = join(dev, '.shelf-sync-lock');
+  mkdir(lock);
+  await withWriter(dev, async () => {
+    await assert.rejects(withWriter(dev, assert.fail), /正在同步/);
+  });
+  assert.ok(!exists(lock));
+});
+
+test('a writer finishing after a retry leaves the new lock intact', async t => {
+  const { dev } = workspace(t);
+  const lock = join(dev, '.shelf-sync-lock');
+  const next = join(lock, process.pid + '-abcd');
+  const unlink = fs.unlinkSync;
+  t.mock.method(fs, 'unlinkSync', path => {
+    unlink(path);
+    if (dirname(path) === lock) write(next, 'active');
+  });
+  await withWriter(dev, () => {});
+  assert.equal(read(next), 'active');
 });
