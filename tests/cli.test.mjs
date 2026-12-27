@@ -281,6 +281,57 @@ function bundleFixture(t) {
   return { ...context, pack, repo, names };
 }
 
+test('removed optional skills stay unavailable in help and playbooks until explicitly restored', t => {
+  const { file, repo, pack, ok, fail } = bundleFixture(t);
+  write(join(pack, 'skills/tdd/SKILL.md'), skill('tdd'));
+  write(join(pack, 'skills/poteto-help/SKILL.md'), skill('poteto-help', '[`/tdd`](../tdd/SKILL.md)'));
+  write(join(pack, 'skills/poteto-mode/playbooks/bug.md'), 'Use **tdd** skill. Run /tdd.');
+  commit(repo);
+  ok('add', 'pstack/tdd');
+  const guide = file('skills/poteto-help/SKILL.md');
+  const work = file('skills/poteto-mode/playbooks/bug.md');
+  const before = [read(guide), read(work)];
+  const preview = ok('remove', 'pstack/tdd', '--dry-run');
+  assert.match(preview, /poteto-help.*目录.*pstack\/tdd/);
+  assert.match(preview, /poteto-mode.*跳过.*playbooks\/bug.md/);
+  assert.deepEqual([read(guide), read(work)], before);
+  ok('remove', 'pstack/tdd');
+  const removed = [read(guide), read(work)];
+  assert.match(removed[0], /未收录 pstack\/tdd/);
+  assert.doesNotMatch(removed[0], /\]\(|`\/tdd`/);
+  assert.match(removed[1], /未收录 pstack\/tdd.*跳过/);
+  assert.doesNotMatch(removed[1], /Run \/tdd|\*\*tdd\*\*/);
+  write(file('skills/tdd/SKILL.md'), skill('tdd', 'personal'));
+  ok('remove', 'pstack/setup-pstack');
+  ok('sync');
+  assert.deepEqual([read(guide), read(work)], removed);
+  fail(/个人技能/, 'add', 'pstack/tdd', '--yes');
+  remove(file('skills/tdd'));
+  ok('add', 'pstack/tdd');
+  assert.deepEqual([read(guide), read(work)], before);
+});
+
+test('configuration-only preview names the changed selection and preserves the plugin version', async t => {
+  const { dev, file, mirrors, ok } = fixture(t);
+  const settings = parse(read(file('shelf.yaml')));
+  settings.sources.pstack = { repository: 'example/pstack', path: 'skills', mode: 'all', exclude: [] };
+  write(file('catalog.json'), '["pstack/tdd"]');
+  write(file('shelf.yaml'), JSON.stringify(settings));
+  ok('sync');
+  const version = json(file('.claude-plugin/plugin.json')).version;
+  settings.sources.pstack.exclude.push('tdd');
+  const pending = JSON.stringify(settings);
+  write(file('shelf.yaml'), pending);
+  const preview = ok('add', 'pstack/tdd', '--dry-run');
+  assert.match(preview, /shelf.yaml.*pstack.exclude.*移除.*tdd/);
+  assert.doesNotMatch(preview, /没有内容变化/);
+  await manage(dev, 'add', ['pstack/tdd'], { mirrors }, async () => false);
+  assert.equal(read(file('shelf.yaml')), pending);
+  assert.match(ok('add', 'pstack/tdd'), /shelf.yaml.*pstack.exclude/);
+  assert.deepEqual(parse(read(file('shelf.yaml'))).sources.pstack.exclude, []);
+  assert.equal(json(file('.claude-plugin/plugin.json')).version, version);
+});
+
 test('renamed mandatory calls still block offline removal and a full sync', t => {
   const { file, mirrors, repo, pack, source, ok, fail } = bundleFixture(t);
   write(join(pack, 'skills/poteto-mode/SKILL.md'), skill('poteto-mode', 'Use **unslop**.'));
