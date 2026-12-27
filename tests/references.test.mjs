@@ -135,7 +135,8 @@ test('prose, examples and metadata stay intact and do not create dependencies', 
     'Do not use /matt:tdd or $other:teach.',
     '```sh', 'echo /teach', 'name: sample', '[demo](../tdd/SKILL.md)', '```',
     '~~~md', 'Use **tdd** or $teach.', '~~~',
-    '    /teach', 'name: sample'
+    '    /teach', 'name: sample',
+    'Shell examples: `/bin/echo /tdd` and `$HOME/bin/echo /teach`.'
   ].join('\r\n');
   write(file, body);
   write(join(sample.folder, 'agents/openai.yaml'), 'display_name: "teach"\n');
@@ -159,7 +160,8 @@ test('real commands, links and explicit skill calls share locations and round-tr
   const text = [
     '---', 'name: sample', '---', '```md', '[demo](../tdd/SKILL.md)', '```',
     'Run `/pstack:teach` or $skill-shelf:teach. Use the **tdd** skill.',
-    'See [test](../tdd/SKILL.md).'
+    'See [test](../tdd/SKILL.md).',
+    'Try `/poteto-mode reproduce first, then /tdd it.`'
   ].join('\n');
   write(file, text);
   const item = inspect(sample, sample.folder);
@@ -172,6 +174,7 @@ test('real commands, links and explicit skill calls share locations and round-tr
   assert.match(read(file), /\x60\/pstack:pstack-teach\x60 or \$skill-shelf:pstack-teach.*\*\*pstack-tdd\*\*/);
   assert.ok(read(file).includes('[test](../pstack-tdd/SKILL.md)'));
   assert.ok(read(file).includes('[demo](../tdd/SKILL.md)'));
+  assert.ok(read(file).includes('then /pstack-tdd it.'));
   rewriteReferences(item, sample.folder, new Map(), new Set(), names);
   assert.equal(read(file), text);
 });
