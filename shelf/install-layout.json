@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "roles": {
+    "poteto-agent": "poteto-mode",
+    "comment-sicko": "no-comments"
+  }
+}

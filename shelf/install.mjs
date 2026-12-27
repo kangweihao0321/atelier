@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -58,9 +59,14 @@ export function directoryLink(target, path, platform = process.platform, symlink
   }
 }
 
-function skillNames(root) {
+const defaultLayout = json(fileURLToPath(new URL('./install-layout.json', import.meta.url)));
+const metadata = name => ['.DS_Store', 'Thumbs.db', 'desktop.ini'].includes(basename(name));
+const managedFile = name => !metadata(name);
+
+function skillNames(root, installed) {
+  const include = installed ? managedFile : undefined;
   const skills = join(root, 'skills');
-  const names = exists(skills) ? fs.readdirSync(skills).filter(name => !name.startsWith('.')) : [];
+  const names = exists(skills) ? fs.readdirSync(skills).filter(name => !name.startsWith('.') && !metadata(name)) : [];
   for (const name of names) {
     validName(name);
     const folder = join(skills, name);
@@ -70,12 +76,12 @@ function skillNames(root) {
     check(name === declared, `技能名称与目录不一致 ${name}`);
   }
   for (const item of Object.values(json(join(root, 'shelf.lock.json'), {}))) {
-    check(names.includes(item.name) && fingerprint(join(skills, item.name)) === item.content,
+    check(names.includes(item.name) && fingerprint(join(skills, item.name), include) === item.content,
       '技能内容与记录不一致 ' + item.name);
   }
   const bundle = json(join(root, 'upstream/pstack.lock.json'));
   if (bundle) {
-    check(fingerprint(join(root, 'upstream/pstack')) === bundle.content, 'pstack 配套文件校验失败');
+    check(fingerprint(join(root, 'upstream/pstack'), include) === bundle.content, 'pstack 配套文件校验失败');
     check(exists(join(root, 'adapters/pstack.md')), '缺少客户端适配说明');
   }
   return names;
@@ -102,36 +108,42 @@ function planInstall(layout, release) {
   const { root, stateDir, state, agents } = layout;
   check(!agents.plugins.length, `已启用原生插件（${agents.plugins.join('、')}），请勿重复接入共享版。`);
   check(!exists(layout.launcher) || launcherOwned(layout), '命令入口已被占用 ' + layout.launcher);
+  const rules = json(join(release, 'shelf/install-layout.json'), defaultLayout);
+  check(rules.schemaVersion === defaultLayout.schemaVersion && rules.roles && !Array.isArray(rules.roles),
+    '无法识别安装规则，请使用最新版启动器升级');
   const backups = [...state.backups];
   const moves = [];
   const links = [];
   const conflicts = [];
   const active = new Map(state.links.map(link => [link.path, link]));
-  for (const name of skillNames(release)) {
+  for (const name of skillNames(release, release === root)) {
     const incoming = join(release, 'skills', name);
     const target = join(root, 'skills', name);
-    const migrate = [];
-    const blocked = [];
-    for (const directory of new Set([...agents.roots, ...agents.legacy])) {
-      const path = join(directory, name);
-      if (!exists(path) || (active.get(path)?.target === target && linked(path, target))) continue;
-      if (sameFolder(path, incoming)) migrate.push({ path, backup: join(stateDir, 'backups', randomUUID(), name) });
-      else blocked.push(path);
+    for (const group of agents.groups) {
+      const migrate = [];
+      const blocked = [];
+      for (const directory of [group.directory, ...group.legacy]) {
+        const path = join(directory, name);
+        if (!exists(path) || (active.get(path)?.target === target && linked(path, target))) continue;
+        if (sameFolder(path, incoming)) migrate.push({ path, backup: join(stateDir, 'backups', randomUUID(), name) });
+        else blocked.push(path);
+      }
+      if (blocked.length) {
+        conflicts.push(`${group.directory} · ${name} 已跳过，存在不同内容或其他链接 ${blocked.join('、')}`);
+        continue;
+      }
+      moves.push(...migrate);
+      links.push({ path: join(group.directory, name), target });
     }
-    if (blocked.length) {
-      conflicts.push(`${name} 已跳过，存在不同内容或其他链接 ${blocked.join('、')}`);
-      continue;
-    }
-    moves.push(...migrate);
-    for (const directory of agents.roots) links.push({ path: join(directory, name), target });
   }
   if (exists(join(release, 'upstream/pstack.lock.json'))) {
     const records = json(join(release, 'shelf.lock.json'));
-    const roles = { 'poteto-agent': 'poteto-mode', 'comment-sicko': 'no-comments' };
-    for (const [name, skill] of Object.entries(roles)) {
-      const item = records['pstack/' + skill];
-      if (!item || !links.some(link => link.target === join(root, 'skills', item.name))) continue;
-      for (const { directory, format } of agents.roles) {
+    for (const [name, skill] of Object.entries(rules.roles)) {
+      validName(name);
+      const item = records['pstack/' + validName(skill)];
+      if (!item) continue;
+      for (const { directory, format, skills } of agents.roles) {
+        if (!skills || !links.some(link => link.path === join(skills, item.name))) continue;
         const file = name + '.' + format;
         const source = join(format === 'toml' ? 'adapters/codex' : 'agents', file);
         const target = join(root, source);
@@ -146,7 +158,7 @@ function planInstall(layout, release) {
       }
     }
   }
-  return { moves, links, conflicts, backups: [...backups, ...moves] };
+  return { schemaVersion: rules.schemaVersion, moves, links, conflicts, backups: [...backups, ...moves] };
 }
 
 function status(layout) {
@@ -155,16 +167,25 @@ function status(layout) {
   if (agents.plugins.length) console.log('发现原生插件 ' + agents.plugins.join('、'));
   if (!state.revision) return console.log('尚未安装共享版');
   console.log(`正式版 ${state.revision}  ${root}`);
-  const broken = state.links.filter(link => {
-    const ok = validLink(link);
-    console.log(ok ? '正常' : '异常', link.path, '→', link.target);
-    return !ok;
-  });
+  verifyExisting(layout);
+  const expected = planInstall(layout, root);
   for (const item of state.backups) console.log('备份', item.path, '→', item.backup);
-  for (const conflict of state.conflicts ?? []) console.log('⚠', conflict);
-  check(!broken.length && launcherOwned(layout), '部分入口已失效，请执行 update 修复。');
-  check(!git(root, 'status', '--porcelain'), '正式版存在本地改动');
-  return skillNames(root);
+  for (const conflict of expected.conflicts) console.log('⚠', conflict);
+  const recorded = new Map(state.links.map(link => [link.path, link]));
+  let valid = true;
+  for (const link of expected.links) {
+    const actual = recorded.get(link.path);
+    const ok = actual?.target === link.target && validLink(link);
+    console.log(ok ? '正常' : '缺失', link.path, '→', link.target);
+    if (!ok) valid = false;
+    recorded.delete(link.path);
+  }
+  for (const obsolete of recorded.keys()) {
+    valid = false;
+    console.log('异常入口', obsolete);
+  }
+  check(valid && launcherOwned(layout) && state.schemaVersion === expected.schemaVersion,
+    '安装记录或入口不完整，请使用最新版本执行 update 修复。');
 }
 
 function transaction(work) {
@@ -200,9 +221,13 @@ function verifyExisting(layout) {
     return;
   }
   check(state.revision && exists(join(root, '.git')), '保留未受管理的目录 ' + root);
-  check(git(root, 'rev-parse', 'HEAD') === state.revision &&
-    !git(root, 'status', '--porcelain', '--ignored', '--untracked-files=all'),
-    '正式版有本地改动，已停止，原内容保留。');
+  check(git(root, 'rev-parse', 'HEAD') === state.revision, '正式版有本地改动，版本与记录不符');
+  const changes = git(root, 'status', '--porcelain', '-z', '--ignored', '--untracked-files=all');
+  for (const row of changes.split('\0').filter(Boolean)) {
+    const path = row.slice(3);
+    if (/^(\?\?|!!) /.test(row) && metadata(path) && fs.lstatSync(join(root, path)).isFile()) continue;
+    throw new Error('正式版有本地改动，原内容保留。请核对 ' + row);
+  }
 }
 
 function applyRelease(layout, plan, staging, revision, uninstall) {
@@ -245,7 +270,7 @@ function applyRelease(layout, plan, staging, revision, uninstall) {
     }
     if (exists(stateFile)) retire(stateFile);
     const record = uninstall ? { links: [], backups: pending } :
-      { revision, links: plan.links, backups: plan.backups, conflicts: plan.conflicts };
+      { schemaVersion: plan.schemaVersion, revision, links: plan.links, backups: plan.backups, conflicts: plan.conflicts };
     if (!uninstall || pending.length) create(stateFile, () => write(stateFile, encode(record)));
   });
   for (const path of discarded) fs.unlinkSync(path);
