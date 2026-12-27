@@ -281,3 +281,96 @@ test('a complete pre-schema installation remains usable and migrates in the next
   ok('update');
   assert.equal(json(state).schemaVersion, 1);
 });
+
+test('migration ignores system metadata but preserves it and rejects extra user files', t => {
+  const { repo, home, state, ok } = fixture(t);
+  const original = join(home, '.codex/skills/demo');
+  const skill = join(repo, 'skills/demo');
+  fs.cpSync(skill, original, { recursive: true });
+  write(join(original, '.DS_Store'), 'finder');
+  write(join(original, 'nested/desktop.ini'), 'windows');
+  const personal = join(home, '.claude/skills/demo');
+  fs.cpSync(skill, personal, { recursive: true });
+  write(join(personal, 'notes.log'), 'mine');
+  ok('install');
+  assert.equal(exists(original), false);
+  assert.equal(read(join(personal, 'notes.log')), 'mine');
+  const [record] = json(state).backups;
+  assert.equal(record.digest, fingerprint(skill));
+  write(join(record.backup, 'Thumbs.db'), 'updated');
+  ok('status');
+  ok('uninstall');
+  assert.equal(read(join(original, '.DS_Store')), 'finder');
+  assert.equal(read(join(original, 'Thumbs.db')), 'updated');
+});
+
+test('changed, missing and occupied backups stay pending until a safe uninstall retry', t => {
+  const { repo, home, root, state, run, ok } = fixture(t);
+  for (const dir of ['.codex', '.claude', '.gemini/config', '.cursor']) {
+    fs.cpSync(join(repo, 'skills/demo'), join(home, dir, 'skills/demo'), { recursive: true });
+  }
+  ok('install');
+  const before = read(state);
+  const [changed, missing, occupied, safe] = json(state).backups;
+  write(join(changed.backup, 'notes.txt'), 'mine');
+  fs.renameSync(missing.backup, missing.backup + '.moved');
+  if (exists(occupied.path)) fs.unlinkSync(occupied.path);
+  write(join(occupied.path, 'local.txt'), 'keep');
+  for (const command of ['status', 'update']) {
+    const result = run(command);
+    assert.equal(result.status, 1, result.output);
+    assert.ok(result.output.includes(changed.backup));
+    assert.ok(result.output.includes(missing.backup));
+    assert.equal(read(state), before);
+  }
+  for (const command of ['uninstall', 'status', 'uninstall']) {
+    const result = run(command);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /未恢复|待恢复/);
+    for (const item of [changed, missing, occupied]) {
+      assert.ok(result.output.includes(item.path));
+      assert.ok(result.output.includes(item.backup));
+    }
+    assert.deepEqual(json(state).backups, [changed, missing, occupied]);
+    assert.equal(read(join(occupied.path, 'local.txt')), 'keep');
+    assert.equal(read(join(changed.backup, 'notes.txt')), 'mine');
+    assert.match(read(join(safe.path, 'SKILL.md')), /Hello/);
+    assert.equal(exists(changed.path), false);
+  }
+  fs.unlinkSync(join(changed.backup, 'notes.txt'));
+  fs.renameSync(missing.backup + '.moved', missing.backup);
+  fs.renameSync(occupied.path, occupied.path + '.personal');
+  ok('uninstall');
+  assert.equal(exists(root), false);
+  assert.equal(exists(state), false);
+  for (const item of [changed, missing, occupied, safe]) {
+    assert.equal(fingerprint(item.path), fingerprint(join(repo, 'skills/demo')));
+  }
+});
+
+test('only a confirmed upgrade records the first digest for a readable legacy backup', t => {
+  const { repo, home, state, root, run, ok } = fixture(t);
+  const path = join(home, '.codex/skills/demo');
+  fs.cpSync(join(repo, 'skills/demo'), path, { recursive: true });
+  ok('install');
+  const legacy = json(state);
+  const [record] = legacy.backups;
+  delete record.digest;
+  write(state, encode(legacy));
+  write(join(record.backup, 'SKILL.md'), '---\nname: demo\n---\nold revision\n');
+  assert.match(ok('status'), /基线|摘要/);
+  assert.match(ok('update', { flags: ['--dry-run'] }), /基线|摘要/);
+  assert.equal(run('uninstall').status, 1);
+  assert.ok(exists(root));
+  assert.deepEqual(json(state), legacy);
+  fs.renameSync(record.backup, record.backup + '.missing');
+  const failed = run('update');
+  assert.equal(failed.status, 1, failed.output);
+  assert.ok(failed.output.includes(record.backup));
+  assert.deepEqual(json(state), legacy);
+  fs.renameSync(record.backup + '.missing', record.backup);
+  ok('update');
+  assert.equal(json(state).backups[0].digest, fingerprint(record.backup));
+  ok('uninstall');
+  assert.match(read(join(path, 'SKILL.md')), /old revision/);
+});
