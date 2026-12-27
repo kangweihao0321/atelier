@@ -117,16 +117,23 @@ test('the installed CLI uses target role declarations in one update and diagnose
   ok('status');
   assert.equal(read(roles[0].path), 'review');
   const restored = json(state);
-  restored.links = restored.links.filter(link => link.path !== roles[0].path);
+  const lastRole = restored.links.pop();
+  assert.ok(lastRole.role);
   write(state, encode(restored));
   const missing = run('update');
   assert.equal(missing.status, 1, missing.output);
   assert.match(missing.output, /--adopt-links/);
+  ok('update', { flags: ['--adopt-links', '--dry-run'] });
+  assert.deepEqual(json(state), restored);
   ok('update', { flags: ['--adopt-links'] });
+  assert.deepEqual(json(state).links.at(-1), lastRole);
+  const identity = fileIdentity(lastRole.path);
+  ok('update');
+  assert.deepEqual(fileIdentity(lastRole.path), identity);
   ok('status');
-  assert.equal(read(roles[0].path), 'review');
+  assert.equal(read(lastRole.path), 'review');
   ok('uninstall');
-  assert.equal(exists(roles[0].path), false);
+  assert.equal(exists(lastRole.path), false);
 });
 
 test('interruption while preparing an install leaves a recoverable lock', t => {
